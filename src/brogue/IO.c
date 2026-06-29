@@ -38,6 +38,40 @@
 #define TEXT_BOX_BORDER_AUGMENT         18
 #define TEXT_BOX_FILL_AUGMENT           10
 
+static boolean colorIsPureBlack(const color *theColor) {
+    return theColor->red == 0
+        && theColor->green == 0
+        && theColor->blue == 0
+        && theColor->redRand == 0
+        && theColor->greenRand == 0
+        && theColor->blueRand == 0
+        && theColor->rand == 0;
+}
+
+static boolean locIsInChrome(windowpos loc) {
+    return loc.window_x < STAT_BAR_WIDTH + 1
+        || loc.window_y < MESSAGE_LINES
+        || loc.window_y >= MESSAGE_LINES + DROWS;
+}
+
+static void chromeBackColorForLoc(windowpos loc, color *backColor) {
+    if (locIsInChrome(loc) && colorIsPureBlack(backColor)) {
+        *backColor = interfaceBoxColor;
+    }
+}
+
+static void drawChromePanel(short x, short y, short width, short height, const color *backColor) {
+    short i, j;
+
+    for (i = x; i < x + width; i++) {
+        for (j = y; j < y + height; j++) {
+            if (locIsInWindow((windowpos){ i, j })) {
+                plotCharWithColor(' ', (windowpos){ i, j }, backColor, backColor);
+            }
+        }
+    }
+}
+
 static short cursorPathIntensity(void) {
     return rogue.cursorMode ? CURSOR_PATH_KEYBOARD_INTENSITY : CURSOR_PATH_HOVER_INTENSITY;
 }
@@ -534,6 +568,8 @@ static void initializeMenuButtons(buttonState *state, brogueButton buttons[5]) {
         buttons[i].x = x;
         x += strLenWithoutEscapes(buttons[i].text) + 2; // Gap between buttons.
     }
+
+    drawChromePanel(mapToWindowX(0), ROWS - 1, COLS - mapToWindowX(0), 1, &interfaceBoxColor);
 
     initializeButtonState(state,
                           buttons,
@@ -1902,14 +1938,15 @@ void colorMultiplierFromDungeonLight(short x, short y, color *editColor) {
 
 void plotCharWithColor(enum displayGlyph inputChar, windowpos loc, const color *cellForeColor, const color *cellBackColor) {
     short oldRNG;
+    color adjustedBackColor = *cellBackColor;
 
     short foreRed = cellForeColor->red,
     foreGreen = cellForeColor->green,
     foreBlue = cellForeColor->blue,
 
-    backRed = cellBackColor->red,
-    backGreen = cellBackColor->green,
-    backBlue = cellBackColor->blue,
+    backRed,
+    backGreen,
+    backBlue,
 
     foreRand, backRand;
 
@@ -1926,14 +1963,19 @@ void plotCharWithColor(enum displayGlyph inputChar, windowpos loc, const color *
     oldRNG = rogue.RNG;
     rogue.RNG = RNG_COSMETIC;
 
+    chromeBackColorForLoc(loc, &adjustedBackColor);
+    backRed = adjustedBackColor.red;
+    backGreen = adjustedBackColor.green;
+    backBlue = adjustedBackColor.blue;
+
     foreRand = rand_range(0, cellForeColor->rand);
-    backRand = rand_range(0, cellBackColor->rand);
+    backRand = rand_range(0, adjustedBackColor.rand);
     foreRed += rand_range(0, cellForeColor->redRand) + foreRand;
     foreGreen += rand_range(0, cellForeColor->greenRand) + foreRand;
     foreBlue += rand_range(0, cellForeColor->blueRand) + foreRand;
-    backRed += rand_range(0, cellBackColor->redRand) + backRand;
-    backGreen += rand_range(0, cellBackColor->greenRand) + backRand;
-    backBlue += rand_range(0, cellBackColor->blueRand) + backRand;
+    backRed += rand_range(0, adjustedBackColor.redRand) + backRand;
+    backGreen += rand_range(0, adjustedBackColor.greenRand) + backRand;
+    backBlue += rand_range(0, adjustedBackColor.blueRand) + backRand;
 
     foreRed =       min(100, max(0, foreRed));
     foreGreen =     min(100, max(0, foreGreen));
