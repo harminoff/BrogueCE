@@ -38,6 +38,104 @@
 
 #define MENU_FLAME_DENOMINATOR          (100 + MENU_FLAME_RISE_SPEED + MENU_FLAME_SPREAD_SPEED)
 
+#define CURSED_BROGUE_TITLE             "CursedBrogue"
+#define CURSED_BROGUE_TITLE_LINE_COUNT  5
+
+static const char *const cursedBrogueTitleArt[CURSED_BROGUE_TITLE_LINE_COUNT] = {
+    " ####  ##  ## #####   ####  ###### #####        #####  #####   ####   ####  ##  ## ######",
+    "##  ## ##  ## ##  ## ##     ##     ##  ##       ##  ## ##  ## ##  ## ##     ##  ## ##    ",
+    "##     ##  ## #####   ####  ####   ##  ##       #####  #####  ##  ## ## ### ##  ## ####  ",
+    "##  ## ##  ## ## ##      ## ##     ##  ##       ##  ## ## ##  ##  ## ##  ## ##  ## ##    ",
+    " ####   ####  ##  ##  ####  ###### #####        #####  ##  ##  ####   ####   ####  ######"
+};
+
+static color titlePanelColor(void) {
+    color panelColor = interfaceBoxColor;
+
+    applyColorAverage(&panelColor, &black, 12);
+    return panelColor;
+}
+
+static color titlePanelBorderColor(void) {
+    color borderColor = interfaceBoxColor;
+
+    applyColorAugment(&borderColor, &white, 6);
+    return borderColor;
+}
+
+static color titleMenuButtonColor(enum NGCommands command) {
+    color buttonColor = titleButtonColor;
+
+    applyColorAverage(&buttonColor, command == NG_QUIT ? &badMessageColor : &interfaceButtonColor,
+                      command == NG_QUIT ? 20 : 30);
+    applyColorAverage(&buttonColor, &black, 8);
+    return buttonColor;
+}
+
+static void fillTitleRect(screenDisplayBuffer *dbuf,
+                          short x, short y, short width, short height,
+                          const color *backColor, short opacity) {
+    short i, j;
+
+    for (i = x; i < x + width; i++) {
+        for (j = y; j < y + height; j++) {
+            if (locIsInWindow((windowpos){ i, j })) {
+                plotCharToBuffer(' ', (windowpos){ i, j }, backColor, backColor, dbuf);
+                dbuf->cells[i][j].opacity = opacity;
+            }
+        }
+    }
+}
+
+static void drawTitlePanel(screenDisplayBuffer *dbuf, short x, short y, short width, short height, const char *title) {
+    color panelColor = titlePanelColor();
+    color borderColor = titlePanelBorderColor();
+    color titleColor = itemMessageColor;
+
+    fillTitleRect(dbuf, x, y, width, height, &panelColor, 96);
+    fillTitleRect(dbuf, x, y, width, 1, &borderColor, 100);
+    fillTitleRect(dbuf, x, y + height - 1, width, 1, &borderColor, 100);
+    fillTitleRect(dbuf, x, y, 1, height, &borderColor, 100);
+    fillTitleRect(dbuf, x + width - 1, y, 1, height, &borderColor, 100);
+
+    if (title && title[0]) {
+        printString(title, x + 2, y, &titleColor, &borderColor, dbuf);
+    }
+}
+
+static void drawTitleBranding(void) {
+    screenDisplayBuffer dbuf;
+    color panelColor = titlePanelColor();
+    color brandColor = itemMessageColor;
+    color shadowColor = darkPurple;
+    color footerColor = titlePanelBorderColor();
+    char versionLine[COLS];
+    short i, titleX, titleY;
+
+    clearDisplayBuffer(&dbuf);
+    drawTitlePanel(&dbuf, 2, 3, COLS - 4, 10, "");
+
+    applyColorAugment(&brandColor, &white, 18);
+    applyColorAverage(&shadowColor, &black, 15);
+
+    titleY = 5;
+    for (i = 0; i < CURSED_BROGUE_TITLE_LINE_COUNT; i++) {
+        titleX = (COLS - strLenWithoutEscapes(cursedBrogueTitleArt[i])) / 2;
+        printString(cursedBrogueTitleArt[i], titleX + 1, titleY + i + 1, &shadowColor, &panelColor, &dbuf);
+        printString(cursedBrogueTitleArt[i], titleX, titleY + i, &brandColor, &panelColor, &dbuf);
+    }
+
+    if (WIZARD_MODE) {
+        snprintf(versionLine, COLS, "%s  %s  Wizard Mode", gameConst->versionString, gameConst->variantName);
+    } else if (rogue.mode == GAME_MODE_EASY) {
+        snprintf(versionLine, COLS, "%s  %s  Easy Mode", gameConst->versionString, gameConst->variantName);
+    } else {
+        snprintf(versionLine, COLS, "%s  %s", gameConst->versionString, gameConst->variantName);
+    }
+    fillTitleRect(&dbuf, 0, ROWS - 1, COLS, 1, &footerColor, 100);
+    printString(versionLine, 1, ROWS - 1, &white, &footerColor, &dbuf);
+    overlayDisplayBuffer(&dbuf);
+}
 
 static void drawMenuFlames(signed short flames[COLS][(ROWS + MENU_FLAME_ROW_PADDING)][3], unsigned char mask[COLS][ROWS]) {
     short i, j, versionStringLength, gameModeStringLength;
@@ -75,6 +173,7 @@ static void drawMenuFlames(signed short flames[COLS][(ROWS + MENU_FLAME_ROW_PADD
                 if (mask[i][j] > 0) {
                     applyColorAverage(&tempColor, maskColor, mask[i][j]);
                 }
+                applyColorAverage(&tempColor, &black, 18);
                 plotCharWithColor(dchar, (windowpos){ i, j }, &veryDarkGray, &tempColor);
             }
         }
@@ -260,11 +359,15 @@ static void initializeMainMenuButton(brogueButton *button, char *textWithHotkey,
     char textWithoutHotkey[BUTTON_TEXT_SIZE];
     snprintf(textWithoutHotkey, BUTTON_TEXT_SIZE - 1, textWithHotkey, "","");
 
+    button->textColor = white;
+    button->hotkeytextColor = itemMessageColor;
     setButtonText(button, textWithHotkey, textWithoutHotkey);
     button->hotkey[0] = hotkey1;
     button->hotkey[1] = hotkey2;
     button->flags |= B_WIDE_CLICK_AREA;
-    button->buttonColor = titleButtonColor;
+    button->flags &= ~B_GRADIENT;
+    button->opacity = 100;
+    button->buttonColor = titleMenuButtonColor(command);
     button->command = command;
 }
 
@@ -274,10 +377,10 @@ static void initializeMainMenuButton(brogueButton *button, char *textWithHotkey,
 /// @param buttons An array of buttons to initialize
 static void initializeMainMenuButtons(brogueButton *buttons) {
 
-    initializeMainMenuButton(&(buttons[0]), "     %sN%sew Game     ", 'n', 'N', NG_NEW_GAME);
-    initializeMainMenuButton(&(buttons[1]), " *     %sP%slay       ", 'p', 'P', NG_FLYOUT_PLAY);
-    initializeMainMenuButton(&(buttons[2]), " *     %sV%siew       ", 'v', 'V', NG_FLYOUT_VIEW);
-    initializeMainMenuButton(&(buttons[3]), "       %sQ%suit       ", 'q', 'Q', NG_QUIT);
+    initializeMainMenuButton(&(buttons[0]), "   %sN%sew Game   ", 'n', 'N', NG_NEW_GAME);
+    initializeMainMenuButton(&(buttons[1]), " *   %sP%slay     ", 'p', 'P', NG_FLYOUT_PLAY);
+    initializeMainMenuButton(&(buttons[2]), " *   %sV%siew     ", 'v', 'V', NG_FLYOUT_VIEW);
+    initializeMainMenuButton(&(buttons[3]), "     %sQ%suit     ", 'q', 'Q', NG_QUIT);
 
     // Add a left-facing triangle to all the buttons except quit
     for (int i=0; i<MAIN_MENU_BUTTON_COUNT-1; i++) {
@@ -333,14 +436,15 @@ static void initializeMenu(buttonState *menu, brogueButton *buttons, short butto
 
     short width = maxX - minX;
     short height = maxY - minY;
+    short panelX = max(0, minX - 1);
+    short panelY = max(0, minY - 1);
+    short panelWidth = min(COLS - panelX, width + 2);
+    short panelHeight = min(ROWS - panelY, height + 3);
 
-    initializeButtonState(menu, buttons, buttonCount, minX, minY, width, height);
+    initializeButtonState(menu, buttons, buttonCount, panelX, panelY, panelWidth, panelHeight);
 
-    // Draws a rectangular shaded area of the specified color and opacity to a buffer. Position x, y is the upper/left.
-    // The shading effect outside the rectangle decreases with distance.
-    // Warning: shading of neighboring rectangles stacks
     clearDisplayBuffer(shadowBuf);
-    rectangularShading(minX, minY, width, height + 1, &black, INTERFACE_OPACITY, shadowBuf);
+    drawTitlePanel(shadowBuf, panelX, panelY, panelWidth, panelHeight, "");
 }
 
 /// @brief Initialize the main menu
@@ -366,17 +470,17 @@ static void initializeFlyoutMenu(buttonState *menu, screenDisplayBuffer *shadowB
     if (rogue.nextGame == NG_FLYOUT_PLAY) {
 
         buttonCount = 4;
-        initializeMainMenuButton(&(buttons[0]), "  New %sS%seeded Game  ", 's', 'S', NG_NEW_GAME_WITH_SEED);
-        initializeMainMenuButton(&(buttons[1]), "     %sL%soad Game     ", 'l', 'L', NG_OPEN_GAME);
-        initializeMainMenuButton(&(buttons[2]), "  Change V%sa%sriant   ", 'a', 'A', NG_GAME_VARIANT);
-        initializeMainMenuButton(&(buttons[3]), "   Change %sM%sode     ", 'm', 'M', NG_GAME_MODE);
+        initializeMainMenuButton(&(buttons[0]), " New %sS%seeded Game ", 's', 'S', NG_NEW_GAME_WITH_SEED);
+        initializeMainMenuButton(&(buttons[1]), "    %sL%soad Game    ", 'l', 'L', NG_OPEN_GAME);
+        initializeMainMenuButton(&(buttons[2]), " Change V%sa%sriant  ", 'a', 'A', NG_GAME_VARIANT);
+        initializeMainMenuButton(&(buttons[3]), "  Change %sM%sode    ", 'm', 'M', NG_GAME_MODE);
 
     } else if (rogue.nextGame == NG_FLYOUT_VIEW) {
 
         buttonCount = 3;
-        initializeMainMenuButton(&(buttons[0]), "   View %sR%secording  ", 'r', 'R', NG_VIEW_RECORDING);
-        initializeMainMenuButton(&(buttons[1]), "    %sH%sigh Scores    ", 'h', 'H', NG_HIGH_SCORES);
-        initializeMainMenuButton(&(buttons[2]), "    %sG%same Stats     ", 'g', 'G', NG_GAME_STATS);
+        initializeMainMenuButton(&(buttons[0]), "  View %sR%secording ", 'r', 'R', NG_VIEW_RECORDING);
+        initializeMainMenuButton(&(buttons[1]), "   %sH%sigh Scores   ", 'h', 'H', NG_HIGH_SCORES);
+        initializeMainMenuButton(&(buttons[2]), "   %sG%same Stats    ", 'g', 'G', NG_GAME_STATS);
 
     } else {
         return;
@@ -394,8 +498,8 @@ static void chooseGameVariant() {
     encodeMessageColor(goldColorEscape, 0, &yellow);
     encodeMessageColor(whiteColorEscape, 0, &white);
 
-    snprintf(textBuf, TEXT_MAX_LENGTH, "%sBrogue%s\n", goldColorEscape, whiteColorEscape);
-    append(textBuf, "Classic Brogue. The endlessly captivating masterpiece of dungeon adventuring.\n\n", TEXT_MAX_LENGTH);
+    snprintf(textBuf, TEXT_MAX_LENGTH, "%sCursedBrogue%s\n", goldColorEscape, whiteColorEscape);
+    append(textBuf, "Classic Brogue with the darker RLTiles presentation.\n\n", TEXT_MAX_LENGTH);
 
     snprintf(tmpBuf, TEXT_MAX_LENGTH, "%sRapid Brogue%s\n", goldColorEscape, whiteColorEscape);
     append(textBuf, tmpBuf, TEXT_MAX_LENGTH);
@@ -407,11 +511,11 @@ static void chooseGameVariant() {
 
     brogueButton buttons[3];
     initializeMainMenuButton(&(buttons[0]), "  %sR%sapid Brogue     ", 'r', 'R', NG_NOTHING);
-    initializeMainMenuButton(&(buttons[1]), "     %sB%srogue        ", 'b', 'B', NG_NOTHING);
+    initializeMainMenuButton(&(buttons[1]), "  %sC%sursedBrogue    ", 'c', 'C', NG_NOTHING);
     initializeMainMenuButton(&(buttons[2]), "   Bu%sl%slet Brogue   ", 'l', 'L', NG_NOTHING);
 
     const SavedDisplayBuffer rbuf = saveDisplayBuffer();
-    gameVariantChoice = printTextBox(textBuf, 20, 7, 45, &white, &black, buttons, 3);
+    gameVariantChoice = printTextBox(textBuf, 20, 7, 45, &white, &interfaceBoxColor, buttons, 3);
     restoreDisplayBuffer(&rbuf);
 
     if (gameVariantChoice == 0) {
@@ -453,7 +557,7 @@ static void chooseGameMode() {
     initializeMainMenuButton(&(buttons[1]), "       %sE%sasy        ", 'e', 'E', NG_NOTHING);
     initializeMainMenuButton(&(buttons[2]), "      %sN%sormal       ", 'n', 'N', NG_NOTHING);
     const SavedDisplayBuffer rbuf = saveDisplayBuffer();
-    gameMode = printTextBox(textBuf, 10, 5, 66, &white, &black, buttons, 3);
+    gameMode = printTextBox(textBuf, 10, 5, 66, &white, &interfaceBoxColor, buttons, 3);
     restoreDisplayBuffer(&rbuf);
     if (gameMode == 0) {
         rogue.mode = GAME_MODE_WIZARD;
@@ -535,7 +639,7 @@ static void titleMenu() {
     initializeMainMenu(&mainMenu, mainButtons, quitButtonPosition, &mainShadowBuf);
 
     // Display the title and flames
-    initializeMenuFlames(true, colors, colorStorage, colorSources, flames, mask);
+    initializeMenuFlames(false, colors, colorStorage, colorSources, flames, mask);
     rogue.creaturesWillFlashThisTurn = false; // total unconscionable hack
 
     rogueEvent theEvent;
@@ -558,6 +662,7 @@ static void titleMenu() {
                 // Update the display.
                 updateMenuFlames(colors, colorSources, flames);
                 drawMenuFlames(flames, mask);
+                drawTitleBranding();
                 overlayDisplayBuffer(&mainShadowBuf);
 
                 // Draw the main menu buttons
@@ -618,6 +723,7 @@ static void titleMenu() {
         } while (theEvent.eventType != MOUSE_UP && theEvent.eventType != KEYSTROKE && (isFlyoutActive() || rogue.nextGame == NG_NOTHING));
     } while (isFlyoutActive() || rogue.nextGame == NG_NOTHING);
     drawMenuFlames(flames, mask);
+    drawTitleBranding();
 }
 
 // Closes Brogue without any further prompts, animations, or user interaction.

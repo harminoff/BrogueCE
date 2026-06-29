@@ -114,7 +114,7 @@ class ServePickerTests(unittest.TestCase):
             self.assertIn("make SYSTEM=WINDOWS CC=gcc", command[-1])
             self.assertIn("bin/brogue.exe", command[-1])
 
-    def test_run_game_launches_with_mingw_runtime_on_path(self) -> None:
+    def test_run_game_launches_with_packaged_bin_and_mingw_runtime_on_path(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             exe = root / "bin" / "brogue.exe"
@@ -134,7 +134,7 @@ class ServePickerTests(unittest.TestCase):
             self.assertEqual(popen.call_args.args[0], [str(exe), "--graphics"])
             self.assertEqual(popen.call_args.kwargs["cwd"], exe.parent)
             launched_env = popen.call_args.kwargs["env"]
-            self.assertTrue(launched_env["PATH"].startswith(f"{mingw_bin};"))
+            self.assertTrue(launched_env["PATH"].startswith(f"{exe.parent};{mingw_bin};"))
 
 
 if __name__ == "__main__":

@@ -2767,6 +2767,32 @@ static boolean displayMagicCharForItem(item *theItem) {
     }
 }
 
+static void drawInventoryPanel(screenDisplayBuffer *dbuf, short x, short y, short width, short height) {
+    short i, j;
+    color panelColor = interfaceBoxColor;
+    color borderColor = interfaceBoxColor;
+    color titleColor = itemMessageColor;
+
+    applyColorAverage(&panelColor, &black, 12);
+    applyColorAugment(&borderColor, &white, 16);
+
+    for (i = x; i < x + width; i++) {
+        for (j = y; j < y + height; j++) {
+            color *cellColor;
+
+            if (!locIsInWindow((windowpos){ i, j })) {
+                continue;
+            }
+
+            cellColor = (i == x || j == y || j == y + height - 1) ? &borderColor : &panelColor;
+            plotCharToBuffer(' ', (windowpos){ i, j }, cellColor, cellColor, dbuf);
+            dbuf->cells[i][j].opacity = 100;
+        }
+    }
+
+    printString("Inventory", x + 2, y, &titleColor, &borderColor, dbuf);
+}
+
 char displayInventory(unsigned short categoryMask,
                       unsigned long requiredFlags,
                       unsigned long forbiddenFlags,
@@ -2783,7 +2809,7 @@ char displayInventory(unsigned short categoryMask,
     short highlightItemLine, itemSpaceRemaining;
     brogueButton buttons[50] = {{{0}}};
     short actionKey = -1;
-    color darkItemColor;
+    color darkItemColor, inventoryRowColor, inventoryDisabledRowColor, inventorySectionColor, inventoryMutedTextColor;
 
     char whiteColorEscapeSequence[20],
     grayColorEscapeSequence[20],
@@ -2803,12 +2829,20 @@ char displayInventory(unsigned short categoryMask,
 
     whiteColorEscapeSequence[0] = '\0';
     encodeMessageColor(whiteColorEscapeSequence, 0, &white);
+    inventoryMutedTextColor = white;
+    applyColorAverage(&inventoryMutedTextColor, &black, 28);
     grayColorEscapeSequence[0] = '\0';
-    encodeMessageColor(grayColorEscapeSequence, 0, &gray);
+    encodeMessageColor(grayColorEscapeSequence, 0, &inventoryMutedTextColor);
     yellowColorEscapeSequence[0] = '\0';
     encodeMessageColor(yellowColorEscapeSequence, 0, &itemColor);
     darkItemColor = itemColor;
     applyColorAverage(&darkItemColor, &black, 50);
+    inventoryRowColor = interfaceBoxColor;
+    applyColorAverage(&inventoryRowColor, &black, 8);
+    inventoryDisabledRowColor = interfaceBoxColor;
+    applyColorAverage(&inventoryDisabledRowColor, &black, 30);
+    inventorySectionColor = interfaceButtonColor;
+    applyColorAverage(&inventorySectionColor, &black, 35);
     darkYellowColorEscapeSequence[0] = '\0';
     encodeMessageColor(darkYellowColorEscapeSequence, 0, &darkItemColor);
     goodColorEscapeSequence[0] = '\0';
@@ -2867,8 +2901,8 @@ char displayInventory(unsigned short categoryMask,
     // Initialize the buttons:
     for (i=0; i < max(MAX_PACK_ITEMS, ROWS); i++) {
         buttons[i].y = mapToWindowY(i + (equippedItemCount && i >= equippedItemCount ? 1 : 0));
-        buttons[i].buttonColor = black;
-        buttons[i].opacity = INTERFACE_OPACITY;
+        buttons[i].buttonColor = inventoryDisabledRowColor;
+        buttons[i].opacity = 100;
         buttons[i].flags |= B_DRAW;
     }
     // Now prepare the buttons.
@@ -2876,7 +2910,8 @@ char displayInventory(unsigned short categoryMask,
     for (i=0; i<itemNumber; i++) {
         theItem = itemList[i];
         // Set button parameters for the item:
-        buttons[i].flags |= (B_DRAW | B_GRADIENT | B_ENABLED);
+        buttons[i].flags |= (B_DRAW | B_ENABLED);
+        buttons[i].buttonColor = inventoryRowColor;
         if (!waitForAcknowledge) {
             buttons[i].flags |= B_KEYPRESS_HIGHLIGHT;
         }
@@ -2891,7 +2926,7 @@ char displayInventory(unsigned short categoryMask,
         }
 
         // Set the text for the button:
-        itemName(theItem, buf, true, true, (buttons[i].flags & B_HOVER_ENABLED) ? &white : &gray);
+        itemName(theItem, buf, true, true, (buttons[i].flags & B_HOVER_ENABLED) ? &white : &inventoryMutedTextColor);
         upperCase(buf);
 
         if ((theItem->flags & ITEM_MAGIC_DETECTED)
@@ -2975,12 +3010,19 @@ char displayInventory(unsigned short categoryMask,
     }
     if (equippedItemCount) {
         // Add a separator button to fill in the blank line between equipped and unequipped items.
-        sprintf(buttons[itemNumber + extraLineCount].text, "      %s%s---",
-                (magicDetected ? "  " : ""),
-                grayColorEscapeSequence);
+        sprintf(buttons[itemNumber + extraLineCount].text, "%s%s    Pack",
+                grayColorEscapeSequence,
+                (magicDetected ? "  " : ""));
         buttons[itemNumber + extraLineCount].y = mapToWindowY(equippedItemCount);
+        buttons[itemNumber + extraLineCount].buttonColor = inventorySectionColor;
         extraLineCount++;
     }
+
+    drawInventoryPanel(&dbuf,
+                       max(0, COLS - maxLength - 1),
+                       mapToWindowY(0) - 1,
+                       min(COLS, maxLength + 1),
+                       min(ROWS - (mapToWindowY(0) - 1), itemNumber + extraLineCount + 2));
 
     for (i=0; i < itemNumber + extraLineCount; i++) {
 
@@ -3018,8 +3060,7 @@ char displayInventory(unsigned short categoryMask,
 
         // Do the button loop.
         highlightItemLine = -1;
-        restoreDisplayBuffer(&rbuf);   // Remove the inventory display while the buttons are active,
-                                            // since they look the same and we don't want their opacities to stack.
+        // Keep the static inventory panel visible while button hover/pressed states draw over it.
 
         highlightItemLine = buttonInputLoop(buttons,
                                             itemCount + extraLineCount + 2, // the 2 is for up/down hotkeys
@@ -5346,7 +5387,7 @@ static short hiliteTrajectory(const pos coordinateList[DCOLS], short numCells, b
         if (eraseHiliting) {
             refreshDungeonCell((pos){ x, y });
         } else {
-            hiliteCell(x, y, hiliteColor, 20, true);
+            hiliteCell(x, y, hiliteColor, 32, true);
         }
 
         if (!(pmap[x][y].flags & DISCOVERED)) {
@@ -5373,6 +5414,55 @@ static short hiliteTrajectory(const pos coordinateList[DCOLS], short numCells, b
         }
     }
     return i;
+}
+
+static color targetingHintBackColor(boolean cursorInTrajectory) {
+    color backColor = interfaceBoxColor;
+
+    applyColorAverage(&backColor, &black, 18);
+    applyColorAverage(&backColor, cursorInTrajectory ? &buttonHoverColor : &badMessageColor,
+                      cursorInTrajectory ? 16 : 24);
+    return backColor;
+}
+
+static color targetingReticleColor(boolean cursorInTrajectory) {
+    color reticleColor = cursorInTrajectory ? itemMessageColor : badMessageColor;
+
+    applyColorAugment(&reticleColor, &white, cursorInTrajectory ? 24 : 12);
+    return reticleColor;
+}
+
+static void drawTargetingHint(enum autoTargetMode targetMode, boolean cursorInTrajectory) {
+    short i;
+    char hint[COLS];
+    color backColor = targetingHintBackColor(cursorInTrajectory);
+    const char *modeText;
+    const char *pathText = cursorInTrajectory ? "clear line" : "blocked line";
+
+    switch (targetMode) {
+        case AUTOTARGET_MODE_THROW:
+            modeText = "Throw target";
+            break;
+        case AUTOTARGET_MODE_USE_STAFF_OR_WAND:
+            modeText = "Magic target";
+            break;
+        default:
+            modeText = "Target";
+            break;
+    }
+
+    for (i = 0; i < DCOLS; i++) {
+        plotCharWithColor(' ', (windowpos){ mapToWindowX(i), ROWS - 2 }, &backColor, &backColor);
+    }
+
+    snprintf(hint, sizeof(hint), "%s   Tab next   Enter confirm   Esc cancel   %s",
+             modeText, pathText);
+    printString(hint, mapToWindowX(1), ROWS - 2,
+                cursorInTrajectory ? &white : &badMessageColor, &backColor, 0);
+}
+
+static void restoreTargetingHintLine(void) {
+    updateFlavorText();
 }
 
 // Event is optional. Returns true if the event should be executed by the parent function.
@@ -5692,6 +5782,7 @@ boolean chooseTarget(pos *returnLoc,
             refreshDungeonCell(oldTargetLoc);
             hiliteTrajectory(coordinates, numCells, true, &theBolt, &trajColor);
             confirmMessages();
+            restoreTargetingHintLine();
             rogue.cursorLoc = INVALID_POS;
             restoreRNG;
             return false;
@@ -5737,7 +5828,9 @@ boolean chooseTarget(pos *returnLoc,
                     break;
                 }
             }
-            hiliteCell(targetLoc.x, targetLoc.y, &white, (cursorInTrajectory ? 100 : 35), true);
+            color reticleColor = targetingReticleColor(cursorInTrajectory);
+            hiliteCell(targetLoc.x, targetLoc.y, &reticleColor, (cursorInTrajectory ? 100 : 68), true);
+            drawTargetingHint(targetMode, cursorInTrajectory);
         }
 
         oldTargetLoc = targetLoc;
@@ -5754,6 +5847,7 @@ boolean chooseTarget(pos *returnLoc,
 
     if (posEq(originLoc, targetLoc)) {
         confirmMessages();
+        restoreTargetingHintLine();
         restoreRNG;
         rogue.cursorLoc = INVALID_POS;
         return false;
@@ -5765,6 +5859,7 @@ boolean chooseTarget(pos *returnLoc,
     }
 
     *returnLoc = targetLoc;
+    restoreTargetingHintLine();
     restoreRNG;
     rogue.cursorLoc = INVALID_POS;
     return true;

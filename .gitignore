@@ -8,6 +8,10 @@ vars
 # Release dirs and archives
 BrogueCE-*
 *.zip
+build/
+dist/
+*.spec
+.tmp-build/
 
 .vscode
 .gdb_history

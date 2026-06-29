@@ -29,14 +29,15 @@
 #include "Globals.h"
 
 #define D_DISABLE_BACKGROUND_COLORS     (WIZARD_MODE && 0)
-#define CURSOR_PATH_HOVER_INTENSITY     48
-#define CURSOR_PATH_KEYBOARD_INTENSITY  62
-#define CURSOR_HOVER_DISTANT_INTENSITY  58
+#define CURSOR_PATH_HOVER_INTENSITY     58
+#define CURSOR_PATH_KEYBOARD_INTENSITY  74
+#define CURSOR_HOVER_DISTANT_INTENSITY  70
 #define CURSOR_HOVER_NEAR_INTENSITY     100
 #define TEXT_BOX_PADDING                1
 #define TEXT_BOX_BUTTON_GAP             1
-#define TEXT_BOX_BORDER_AUGMENT         18
+#define TEXT_BOX_BORDER_AUGMENT         6
 #define TEXT_BOX_FILL_AUGMENT           10
+#define SIDEBAR_WIDTH                   20
 
 static boolean colorIsPureBlack(const color *theColor) {
     return theColor->red == 0
@@ -72,8 +73,206 @@ static void drawChromePanel(short x, short y, short width, short height, const c
     }
 }
 
+static void drawActionMenuPanel(screenDisplayBuffer *dbuf, short x, short y, short width, short height) {
+    short i, j;
+    color fillColor = interfaceBoxColor;
+    color borderColor = interfaceBoxColor;
+    color titleColor = itemMessageColor;
+
+    applyColorAverage(&fillColor, &black, 10);
+    applyColorAugment(&borderColor, &white, TEXT_BOX_BORDER_AUGMENT);
+
+    for (i = x; i < x + width; i++) {
+        for (j = y; j < y + height; j++) {
+            color *cellColor;
+
+            if (!locIsInWindow((windowpos){ i, j })) {
+                continue;
+            }
+
+            cellColor = (i == x || i == x + width - 1 || j == y || j == y + height - 1) ? &borderColor : &fillColor;
+            plotCharToBuffer(' ', (windowpos){ i, j }, cellColor, cellColor, dbuf);
+            dbuf->cells[i][j].opacity = 100;
+        }
+    }
+
+    printString("Menu", x + 2, y, &titleColor, &borderColor, dbuf);
+}
+
+static void configureActionMenuSection(brogueButton *button, const char *label,
+                                       const char *sectionColorEscape,
+                                       const color *sectionBackColor) {
+    sprintf(button->text, "%s  %s", sectionColorEscape, label);
+    button->buttonColor = *sectionBackColor;
+    button->opacity = 100;
+    button->flags &= ~(B_ENABLED | B_GRADIENT | B_HOVER_ENABLED | B_KEYPRESS_HIGHLIGHT);
+}
+
 static short cursorPathIntensity(void) {
     return rogue.cursorMode ? CURSOR_PATH_KEYBOARD_INTENSITY : CURSOR_PATH_HOVER_INTENSITY;
+}
+
+static color sidebarBackColor(boolean dim, boolean highlight) {
+    color backColor = interfaceBoxColor;
+
+    applyColorAverage(&backColor, &black, dim ? 42 : 18);
+    if (highlight) {
+        applyColorAverage(&backColor, &buttonHoverColor, 24);
+    }
+    return backColor;
+}
+
+static color sidebarSectionColor(boolean highlight) {
+    color backColor = interfaceBoxColor;
+
+    applyColorAverage(&backColor, &black, 34);
+    if (highlight) {
+        applyColorAverage(&backColor, &buttonHoverColor, 30);
+    }
+    return backColor;
+}
+
+static void clearSidebarLine(short y, const color *backColor) {
+    if (y >= 0 && y < ROWS) {
+        printString("                    ", 0, y, &white, backColor, 0);
+    }
+}
+
+static void highlightSidebarBlock(short y1, short y2) {
+    short i, j, highlightStrength;
+
+    for (i = 0; i < SIDEBAR_WIDTH; i++) {
+        highlightStrength = 7 + smoothHiliteGradient(i, SIDEBAR_WIDTH - 1) / 6;
+        for (j = y1; j < y2 && j < ROWS - 1; j++) {
+            highlightScreenCell(i, j, &white, highlightStrength);
+        }
+    }
+}
+
+static color messageBackColor(short age, boolean active) {
+    color backColor = interfaceBoxColor;
+
+    applyColorAverage(&backColor, &black, active ? 8 : 24 + 10 * age);
+    return backColor;
+}
+
+static color messageArchiveBackColor(short lineFromBottom, short height) {
+    color backColor = interfaceBoxColor;
+    short fade = height <= 1 ? 0 : 18 * lineFromBottom / (height - 1);
+
+    applyColorAverage(&backColor, &black, 16 + fade);
+    return backColor;
+}
+
+static color messageArchiveChromeColor(void) {
+    color backColor = interfaceButtonColor;
+
+    applyColorAverage(&backColor, &black, 24);
+    return backColor;
+}
+
+static color messageArchiveBorderColor(void) {
+    color borderColor = interfaceBoxColor;
+
+    applyColorAugment(&borderColor, &white, TEXT_BOX_BORDER_AUGMENT);
+    return borderColor;
+}
+
+static color messageArchiveRowColor(short row, short height, boolean newest) {
+    color backColor = messageArchiveBackColor(height - row - 1, height);
+
+    applyColorAverage(&backColor, &black, row % 2 ? 4 : 12);
+    if (newest) {
+        applyColorAverage(&backColor, &buttonHoverColor, 10);
+    }
+    return backColor;
+}
+
+static void drawMessageLineBackground(short y, const color *backColor) {
+    short j;
+
+    for (j = 0; j < DCOLS; j++) {
+        plotCharWithColor(' ', (windowpos){ mapToWindowX(j), y }, backColor, backColor);
+    }
+}
+
+static color referenceScreenBackColor(void) {
+    color backColor = interfaceBoxColor;
+
+    applyColorAverage(&backColor, &black, 12);
+    return backColor;
+}
+
+static color referenceScreenRowColor(short row) {
+    color rowColor = interfaceBoxColor;
+
+    applyColorAverage(&rowColor, &black, row % 2 ? 20 : 27);
+    return rowColor;
+}
+
+static color referenceScreenSectionColor(void) {
+    color sectionColor = interfaceButtonColor;
+
+    applyColorAverage(&sectionColor, &black, 30);
+    return sectionColor;
+}
+
+static color referenceScreenBorderColor(void) {
+    color borderColor = interfaceBoxColor;
+
+    applyColorAugment(&borderColor, &white, TEXT_BOX_BORDER_AUGMENT);
+    return borderColor;
+}
+
+static void fillReferenceRect(screenDisplayBuffer *dbuf,
+                              short x, short y, short width, short height,
+                              const color *backColor) {
+    short i, j;
+
+    for (i = x; i < x + width; i++) {
+        for (j = y; j < y + height; j++) {
+            if (locIsInWindow((windowpos){ i, j })) {
+                plotCharToBuffer(' ', (windowpos){ i, j }, backColor, backColor, dbuf);
+                dbuf->cells[i][j].opacity = 100;
+            }
+        }
+    }
+}
+
+static void drawReferenceScreen(screenDisplayBuffer *dbuf, const char *title) {
+    short x = mapToWindowX(0);
+    short y = 0;
+    short width = DCOLS;
+    short height = ROWS;
+    color backColor = referenceScreenBackColor();
+    color borderColor = referenceScreenBorderColor();
+    color titleColor = itemMessageColor;
+
+    fillReferenceRect(dbuf, x, y, width, height, &backColor);
+    fillReferenceRect(dbuf, x, y, width, 1, &borderColor);
+    fillReferenceRect(dbuf, x, ROWS - 1, width, 1, &borderColor);
+    fillReferenceRect(dbuf, x, y, 1, height, &borderColor);
+    fillReferenceRect(dbuf, COLS - 1, y, 1, height, &borderColor);
+
+    printString(title, x + 2, y, &titleColor, &borderColor, dbuf);
+}
+
+static void drawReferenceSection(screenDisplayBuffer *dbuf, const char *title, short x, short y, short width) {
+    color sectionColor = referenceScreenSectionColor();
+    color titleColor = itemMessageColor;
+
+    fillReferenceRect(dbuf, x, y, width, 1, &sectionColor);
+    printString(title, x + 1, y, &titleColor, &sectionColor, dbuf);
+}
+
+static void drawReferenceFooter(screenDisplayBuffer *dbuf, const char *text) {
+    short x = mapToWindowX(0);
+    short y = ROWS - 2;
+    color footerColor = referenceScreenSectionColor();
+    short textX = mapToWindowX(max(1, (DCOLS - strLenWithoutEscapes(text)) / 2));
+
+    fillReferenceRect(dbuf, x + 1, y, DCOLS - 2, 1, &footerColor);
+    printString(text, textX, y, &white, &footerColor, dbuf);
 }
 
 // Populates path[][] with a list of coordinates starting at origin and traversing down the map. Returns the number of steps in the path.
@@ -220,23 +419,36 @@ static short actionMenu(short x, boolean playingBack) {
     rogueEvent theEvent;
 
     brogueButton buttons[ROWS] = {{{0}}};
-    char yellowColorEscape[5] = "", whiteColorEscape[5] = "", darkGrayColorEscape[5] = "";
+    char yellowColorEscape[5] = "", whiteColorEscape[5] = "", sectionColorEscape[5] = "";
+    color menuRowColor = interfaceBoxColor;
+    color menuSectionColor = interfaceButtonColor;
+    color menuDangerColor = interfaceBoxColor;
     short i, j, longestName = 0, buttonChosen;
+    short panelX, panelY, panelWidth, panelHeight;
 
     encodeMessageColor(yellowColorEscape, 0, &itemMessageColor);
     encodeMessageColor(whiteColorEscape, 0, &white);
-    encodeMessageColor(darkGrayColorEscape, 0, &black);
+    encodeMessageColor(sectionColorEscape, 0, &itemMessageColor);
+    applyColorAverage(&menuRowColor, &black, 8);
+    applyColorAverage(&menuSectionColor, &black, 30);
+    applyColorAverage(&menuDangerColor, &badMessageColor, 18);
 
     do {
+        longestName = 0;
         for (i=0; i<ROWS; i++) {
             initializeButton(&(buttons[i]));
-            buttons[i].buttonColor = interfaceBoxColor;
-            buttons[i].opacity = INTERFACE_OPACITY;
+            buttons[i].buttonColor = menuRowColor;
+            buttons[i].opacity = 100;
+            buttons[i].flags &= ~B_GRADIENT;
+            takeActionOurselves[i] = false;
         }
 
         buttonCount = 0;
 
         if (playingBack) {
+            configureActionMenuSection(&buttons[buttonCount], "Playback", sectionColorEscape, &menuSectionColor);
+            buttonCount++;
+
 #ifdef ENABLE_PLAYBACK_SWITCH
             if (KEYBOARD_LABELS) {
                 sprintf(buttons[buttonCount].text,  "  %sP: %sPlay from here  ", yellowColorEscape, whiteColorEscape);
@@ -246,8 +458,7 @@ static short actionMenu(short x, boolean playingBack) {
             buttons[buttonCount].hotkey[0] = SWITCH_TO_PLAYING_KEY;
             buttonCount++;
 
-            sprintf(buttons[buttonCount].text, "    %s---", darkGrayColorEscape);
-            buttons[buttonCount].flags &= ~B_ENABLED;
+            configureActionMenuSection(&buttons[buttonCount], "Speed", sectionColorEscape, &menuSectionColor);
             buttonCount++;
 #endif
             if (KEYBOARD_LABELS) {
@@ -268,8 +479,8 @@ static short actionMenu(short x, boolean playingBack) {
             buttons[buttonCount].hotkey[1] = DOWN_ARROW;
             buttons[buttonCount].hotkey[2] = NUMPAD_2;
             buttonCount++;
-            sprintf(buttons[buttonCount].text, "    %s---", darkGrayColorEscape);
-            buttons[buttonCount].flags &= ~B_ENABLED;
+
+            configureActionMenuSection(&buttons[buttonCount], "Navigation", sectionColorEscape, &menuSectionColor);
             buttonCount++;
 
             if (KEYBOARD_LABELS) {
@@ -293,10 +504,13 @@ static short actionMenu(short x, boolean playingBack) {
             }
             buttons[buttonCount].hotkey[0] = DESCEND_KEY;
             buttonCount++;
-            sprintf(buttons[buttonCount].text, "    %s---", darkGrayColorEscape);
-            buttons[buttonCount].flags &= ~B_ENABLED;
+
+            configureActionMenuSection(&buttons[buttonCount], "Display", sectionColorEscape, &menuSectionColor);
             buttonCount++;
         } else {
+            configureActionMenuSection(&buttons[buttonCount], "Actions", sectionColorEscape, &menuSectionColor);
+            buttonCount++;
+
             if (KEYBOARD_LABELS) {
                 sprintf(buttons[buttonCount].text, "  %sZ: %sRest until better  ",      yellowColorEscape, whiteColorEscape);
             } else {
@@ -331,23 +545,22 @@ static short actionMenu(short x, boolean playingBack) {
                 buttonCount++;
             }
 
-            sprintf(buttons[buttonCount].text, "    %s---", darkGrayColorEscape);
-            buttons[buttonCount].flags &= ~B_ENABLED;
+            configureActionMenuSection(&buttons[buttonCount], "Display", sectionColorEscape, &menuSectionColor);
             buttonCount++;
         }
 
         if (KEYBOARD_LABELS) {
-            sprintf(buttons[buttonCount].text, "  %s\\: %s[%s] Hide color effects  ",   yellowColorEscape, whiteColorEscape, rogue.trueColorMode ? "X" : " ");
+            sprintf(buttons[buttonCount].text, "  %s\\: %sHide color effects [%s]  ",   yellowColorEscape, whiteColorEscape, rogue.trueColorMode ? "X" : " ");
         } else {
-            sprintf(buttons[buttonCount].text, "  [%s] Hide color effects  ",   rogue.trueColorMode ? " " : "X");
+            sprintf(buttons[buttonCount].text, "  Hide color effects [%s]  ",   rogue.trueColorMode ? " " : "X");
         }
         buttons[buttonCount].hotkey[0] = TRUE_COLORS_KEY;
         takeActionOurselves[buttonCount] = true;
         buttonCount++;
         if (KEYBOARD_LABELS) {
-            sprintf(buttons[buttonCount].text, "  %s]: %s[%s] Display stealth range  ", yellowColorEscape, whiteColorEscape, rogue.displayStealthRangeMode ? "X" : " ");
+            sprintf(buttons[buttonCount].text, "  %s]: %sDisplay stealth range [%s]  ", yellowColorEscape, whiteColorEscape, rogue.displayStealthRangeMode ? "X" : " ");
         } else {
-            sprintf(buttons[buttonCount].text, "  [%s] Show stealth range  ",   rogue.displayStealthRangeMode ? "X" : " ");
+            sprintf(buttons[buttonCount].text, "  Display stealth range [%s]  ",   rogue.displayStealthRangeMode ? "X" : " ");
         }
         buttons[buttonCount].hotkey[0] = STEALTH_RANGE_KEY;
         takeActionOurselves[buttonCount] = true;
@@ -355,17 +568,16 @@ static short actionMenu(short x, boolean playingBack) {
 
         if (hasGraphics) {
             if (KEYBOARD_LABELS) {
-                sprintf(buttons[buttonCount].text, "  %sG: %s[%c] Enable graphics  ", yellowColorEscape, whiteColorEscape, " X~"[graphicsMode]);
+                sprintf(buttons[buttonCount].text, "  %sG: %sEnable graphics [%c]  ", yellowColorEscape, whiteColorEscape, " X~"[graphicsMode]);
             } else {
-                sprintf(buttons[buttonCount].text, "  [%c] Enable graphics  ",   " X~"[graphicsMode]);
+                sprintf(buttons[buttonCount].text, "  Enable graphics [%c]  ",   " X~"[graphicsMode]);
             }
             buttons[buttonCount].hotkey[0] = GRAPHICS_KEY;
             takeActionOurselves[buttonCount] = true;
             buttonCount++;
         }
 
-        sprintf(buttons[buttonCount].text, "    %s---", darkGrayColorEscape);
-        buttons[buttonCount].flags &= ~B_ENABLED;
+        configureActionMenuSection(&buttons[buttonCount], "Records", sectionColorEscape, &menuSectionColor);
         buttonCount++;
 
         if (KEYBOARD_LABELS) {
@@ -403,8 +615,8 @@ static short actionMenu(short x, boolean playingBack) {
             buttons[buttonCount].hotkey[0] = BROGUE_HELP_KEY;
             buttonCount++;
         }
-        sprintf(buttons[buttonCount].text, "    %s---", darkGrayColorEscape);
-        buttons[buttonCount].flags &= ~B_ENABLED;
+
+        configureActionMenuSection(&buttons[buttonCount], "Game", sectionColorEscape, &menuSectionColor);
         buttonCount++;
 
         if (!serverMode) {
@@ -439,10 +651,7 @@ static short actionMenu(short x, boolean playingBack) {
             sprintf(buttons[buttonCount].text, "  Quit %s  ",   (playingBack ? "to title screen" : "and abandon game"));
         }
         buttons[buttonCount].hotkey[0] = QUIT_KEY;
-        buttonCount++;
-
-        strcpy(buttons[buttonCount].text, " ");
-        buttons[buttonCount].flags &= ~B_ENABLED;
+        buttons[buttonCount].buttonColor = menuDangerColor;
         buttonCount++;
 
         for (i=0; i<buttonCount; i++) {
@@ -451,9 +660,13 @@ static short actionMenu(short x, boolean playingBack) {
         if (x + longestName >= COLS) {
             x = COLS - longestName - 1;
         }
-        y = ROWS - buttonCount;
+        panelX = max(0, x - 1);
+        panelY = max(0, ROWS - buttonCount - 2);
+        panelWidth = min(COLS - panelX, longestName + 2);
+        panelHeight = min(ROWS - panelY, buttonCount + 2);
+        y = panelY + 1;
         for (i=0; i<buttonCount; i++) {
-            buttons[i].x = x;
+            buttons[i].x = panelX + 1;
             buttons[i].y = y + i;
             for (j = strLenWithoutEscapes(buttons[i].text); j < longestName; j++) {
                 strcat(buttons[i].text, " "); // Schlemiel the Painter, but who cares.
@@ -463,9 +676,9 @@ static short actionMenu(short x, boolean playingBack) {
         const SavedDisplayBuffer rbuf = saveDisplayBuffer();
         screenDisplayBuffer dbuf;
         clearDisplayBuffer(&dbuf);
-        rectangularShading(x - 1, y, longestName + 2, buttonCount, &black, INTERFACE_OPACITY / 2, &dbuf);
+        drawActionMenuPanel(&dbuf, panelX, panelY, panelWidth, panelHeight);
         overlayDisplayBuffer(&dbuf);
-        buttonChosen = buttonInputLoop(buttons, buttonCount, x - 1, y, longestName + 2, buttonCount, NULL);
+        buttonChosen = buttonInputLoop(buttons, buttonCount, panelX, panelY, panelWidth, panelHeight, NULL);
         restoreDisplayBuffer(&rbuf);
         if (buttonChosen == -1) {
             return -1;
@@ -486,90 +699,135 @@ static short actionMenu(short x, boolean playingBack) {
 
 #define MAX_MENU_BUTTON_COUNT 5
 
+static color bottomBarBackColor(void) {
+    color backColor = interfaceBoxColor;
+
+    applyColorAverage(&backColor, &black, 8);
+    return backColor;
+}
+
+static color bottomBarActionColor(void) {
+    color buttonColor = interfaceButtonColor;
+
+    applyColorAverage(&buttonColor, &black, 8);
+    return buttonColor;
+}
+
+static color bottomBarToolColor(void) {
+    color buttonColor = interfaceButtonColor;
+
+    applyColorAverage(&buttonColor, &darkPurple, 20);
+    applyColorAverage(&buttonColor, &black, 6);
+    return buttonColor;
+}
+
+static void drawBottomBarSeparator(short x, const color *backColor) {
+    color separatorColor = *backColor;
+
+    applyColorAugment(&separatorColor, &white, TEXT_BOX_BORDER_AUGMENT);
+    plotCharWithColor(' ', (windowpos){ x, ROWS - 1 }, &separatorColor, &separatorColor);
+}
+
 static void initializeMenuButtons(buttonState *state, brogueButton buttons[5]) {
-    short i, x, buttonCount;
+    short i, x, buttonCount, leftEnd, menuX, inventoryX;
     char goldTextEscape[MAX_MENU_BUTTON_COUNT] = "";
     char whiteTextEscape[MAX_MENU_BUTTON_COUNT] = "";
+    color barBackColor = bottomBarBackColor();
+    color actionColor = bottomBarActionColor();
+    color toolColor = bottomBarToolColor();
 
     encodeMessageColor(goldTextEscape, 0, KEYBOARD_LABELS ? &yellow : &white);
     encodeMessageColor(whiteTextEscape, 0, &white);
 
     for (i=0; i<MAX_MENU_BUTTON_COUNT; i++) {
         initializeButton(&(buttons[i]));
-        buttons[i].opacity = 75;
-        buttons[i].buttonColor = interfaceButtonColor;
+        buttons[i].opacity = 100;
+        buttons[i].buttonColor = actionColor;
         buttons[i].y = ROWS - 1;
         buttons[i].flags |= B_WIDE_CLICK_AREA;
-        buttons[i].flags &= ~B_KEYPRESS_HIGHLIGHT;
+        buttons[i].flags &= ~(B_GRADIENT | B_KEYPRESS_HIGHLIGHT);
     }
 
     buttonCount = 0;
 
     if (rogue.playbackMode) {
         if (KEYBOARD_LABELS) {
-            sprintf(buttons[buttonCount].text,  " Unpause (%sspace%s) ", goldTextEscape, whiteTextEscape);
+            sprintf(buttons[buttonCount].text,  " Unpause %sspace%s ", goldTextEscape, whiteTextEscape);
         } else {
-            strcpy(buttons[buttonCount].text,   "     Unpause     ");
+            strcpy(buttons[buttonCount].text,   "  Unpause  ");
         }
         buttons[buttonCount].hotkey[0] = ACKNOWLEDGE_KEY;
         buttonCount++;
 
         if (KEYBOARD_LABELS) {
-            sprintf(buttons[buttonCount].text,  "Omniscience (%stab%s)", goldTextEscape, whiteTextEscape);
+            sprintf(buttons[buttonCount].text,  " Omniscience %stab%s ", goldTextEscape, whiteTextEscape);
         } else {
-            strcpy(buttons[buttonCount].text,   "   Omniscience   ");
+            strcpy(buttons[buttonCount].text,   " Omniscience ");
         }
         buttons[buttonCount].hotkey[0] = TAB_KEY;
         buttonCount++;
 
         if (KEYBOARD_LABELS) {
-            sprintf(buttons[buttonCount].text,  " Next Turn (%sl%s) ", goldTextEscape, whiteTextEscape);
+            sprintf(buttons[buttonCount].text,  " Next Turn %sl%s ", goldTextEscape, whiteTextEscape);
         } else {
-            strcpy(buttons[buttonCount].text,   "   Next Turn   ");
+            strcpy(buttons[buttonCount].text,   " Next Turn ");
         }
         buttons[buttonCount].hotkey[0] = RIGHT_KEY;
         buttons[buttonCount].hotkey[1] = RIGHT_ARROW;
         buttonCount++;
 
-        strcpy(buttons[buttonCount].text,       "  Menu  ");
+        strcpy(buttons[buttonCount].text,       " Menu ");
         buttonCount++;
     } else {
-        sprintf(buttons[buttonCount].text,  "   E%sx%splore   ", goldTextEscape, whiteTextEscape);
+        sprintf(buttons[buttonCount].text,  " Explore %sx%s ", goldTextEscape, whiteTextEscape);
         buttons[buttonCount].hotkey[0] = EXPLORE_KEY;
         buttons[buttonCount].hotkey[1] = 'X';
         buttonCount++;
 
         if (KEYBOARD_LABELS) {
-            sprintf(buttons[buttonCount].text,  "   Rest (%sz%s)   ", goldTextEscape, whiteTextEscape);
+            sprintf(buttons[buttonCount].text,  " Rest %sz%s ", goldTextEscape, whiteTextEscape);
         } else {
-            strcpy(buttons[buttonCount].text,   "     Rest     ");
+            strcpy(buttons[buttonCount].text,   " Rest ");
         }
         buttons[buttonCount].hotkey[0] = REST_KEY;
         buttonCount++;
 
         if (KEYBOARD_LABELS) {
-            sprintf(buttons[buttonCount].text,  "  Search (%ss%s)  ", goldTextEscape, whiteTextEscape);
+            sprintf(buttons[buttonCount].text,  " Search %ss%s ", goldTextEscape, whiteTextEscape);
         } else {
-            strcpy(buttons[buttonCount].text,   "    Search    ");
+            strcpy(buttons[buttonCount].text,   " Search ");
         }
         buttons[buttonCount].hotkey[0] = SEARCH_KEY;
         buttonCount++;
 
-        strcpy(buttons[buttonCount].text,       "    Menu    ");
+        strcpy(buttons[buttonCount].text,       " Menu ");
         buttonCount++;
     }
 
-    sprintf(buttons[4].text,    "   %sI%snventory   ", goldTextEscape, whiteTextEscape);
+    buttons[3].buttonColor = toolColor;
+    sprintf(buttons[4].text,    " Inventory %sI%s ", goldTextEscape, whiteTextEscape);
+    buttons[4].buttonColor = toolColor;
     buttons[4].hotkey[0] = INVENTORY_KEY;
     buttons[4].hotkey[1] = 'I';
 
-    x = mapToWindowX(0);
-    for (i=0; i<5; i++) {
+    x = mapToWindowX(1);
+    for (i=0; i<3; i++) {
         buttons[i].x = x;
         x += strLenWithoutEscapes(buttons[i].text) + 2; // Gap between buttons.
     }
+    leftEnd = x;
 
-    drawChromePanel(mapToWindowX(0), ROWS - 1, COLS - mapToWindowX(0), 1, &interfaceBoxColor);
+    inventoryX = COLS - strLenWithoutEscapes(buttons[4].text) - 1;
+    menuX = inventoryX - strLenWithoutEscapes(buttons[3].text) - 2;
+    if (menuX <= leftEnd) {
+        menuX = leftEnd;
+        inventoryX = menuX + strLenWithoutEscapes(buttons[3].text) + 2;
+    }
+    buttons[3].x = menuX;
+    buttons[4].x = inventoryX;
+
+    drawChromePanel(mapToWindowX(0), ROWS - 1, COLS - mapToWindowX(0), 1, &barBackColor);
+    drawBottomBarSeparator(max(mapToWindowX(0), buttons[3].x - 1), &barBackColor);
 
     initializeButtonState(state,
                           buttons,
@@ -2815,6 +3073,7 @@ void executeKeystroke(signed long keystroke, boolean controlKey, boolean shiftKe
             }
             break;
         case MESSAGE_ARCHIVE_KEY:
+        case 'm':
             displayMessageArchive();
             break;
         case BROGUE_HELP_KEY:
@@ -3433,26 +3692,60 @@ void displayRecentMessages() {
 // height: height in rows of the message archive display area
 // rbuf: background display buffer to draw against
 static void drawMessageArchive(char messages[MESSAGE_ARCHIVE_LINES][COLS*2], short length, short offset, short height) {
-    int i, j, k, fadePercent;
+    int i, j, k, fadePercent, messageNumber;
     screenDisplayBuffer dbuf;
+    color backColor, chromeColor, borderColor, panelColor;
+    char positionText[COLS], footerText[COLS];
+    short displayY;
+    short panelHeight, firstVisible, lastVisible, positionX;
 
     clearDisplayBuffer(&dbuf);
 
-    for (i = 0; (MESSAGE_ARCHIVE_LINES - offset + i) < MESSAGE_ARCHIVE_LINES && i < ROWS && i < height; i++) {
-        printString(messages[MESSAGE_ARCHIVE_LINES - offset + i], mapToWindowX(0), i, &white, &black, &dbuf);
+    panelHeight = min(ROWS, height + 2);
+    panelColor = referenceScreenBackColor();
+    chromeColor = messageArchiveChromeColor();
+    borderColor = messageArchiveBorderColor();
+
+    fillReferenceRect(&dbuf, mapToWindowX(0), 0, DCOLS, panelHeight, &panelColor);
+    fillReferenceRect(&dbuf, mapToWindowX(0), 0, DCOLS, 1, &borderColor);
+    fillReferenceRect(&dbuf, mapToWindowX(0), panelHeight - 1, DCOLS, 1, &chromeColor);
+    fillReferenceRect(&dbuf, mapToWindowX(0), 0, 1, panelHeight, &borderColor);
+    fillReferenceRect(&dbuf, COLS - 1, 0, 1, panelHeight, &borderColor);
+
+    firstVisible = max(1, length - offset + 1);
+    lastVisible = min(length, firstVisible + height - 1);
+    snprintf(positionText, COLS, "%i-%i / %i", firstVisible, lastVisible, length);
+    positionX = mapToWindowX(max(2, DCOLS - strLenWithoutEscapes(positionText) - 2));
+
+    printString("Message Archive", mapToWindowX(2), 0, &itemMessageColor, &borderColor, &dbuf);
+    printString(positionText, positionX, 0, &white, &borderColor, &dbuf);
+
+    for (i = 0; (MESSAGE_ARCHIVE_LINES - offset + i) < MESSAGE_ARCHIVE_LINES && i < height; i++) {
+        displayY = i + 1;
+        messageNumber = length - offset + i + 1;
+        backColor = messageArchiveRowColor(i, height, messageNumber > length - 3);
+        fillReferenceRect(&dbuf, mapToWindowX(1), displayY, DCOLS - 2, 1, &backColor);
+        printString(messages[MESSAGE_ARCHIVE_LINES - offset + i], mapToWindowX(1), displayY, &white, &backColor, &dbuf);
 
         // Set the dbuf opacity, and do a fade from bottom to top to make it clear that the bottom messages are the most recent.
         fadePercent = 50 * (length - offset + i) / length + 50;
-        for (j = 0; j < DCOLS; j++) {
-            dbuf.cells[mapToWindowX(j)][i].opacity = INTERFACE_OPACITY;
-            if (dbuf.cells[mapToWindowX(j)][i].character != ' ') {
+        for (j = 1; j < DCOLS - 1; j++) {
+            dbuf.cells[mapToWindowX(j)][displayY].opacity = 100;
+            if (dbuf.cells[mapToWindowX(j)][displayY].character != ' ') {
                 for (k=0; k<3; k++) {
-                    dbuf.cells[mapToWindowX(j)][i].foreColorComponents[k] = dbuf.cells[mapToWindowX(j)][i].foreColorComponents[k] * fadePercent / 100;
+                    dbuf.cells[mapToWindowX(j)][displayY].foreColorComponents[k] = dbuf.cells[mapToWindowX(j)][displayY].foreColorComponents[k] * fadePercent / 100;
                 }
             }
         }
     }
 
+    snprintf(footerText, COLS, "Up/Down scroll   Shift fine   Ctrl jump   Esc close");
+    printString(footerText,
+                mapToWindowX(max(2, (DCOLS - strLenWithoutEscapes(footerText)) / 2)),
+                panelHeight - 1,
+                &white,
+                &chromeColor,
+                &dbuf);
 
     overlayDisplayBuffer(&dbuf);
 }
@@ -3548,7 +3841,7 @@ static short scrollMessageArchive(char messages[MESSAGE_ARCHIVE_LINES][COLS*2], 
                     exit = true;
                     break;
                 default:
-                    flashTemporaryAlert(" -- Press space or click to continue -- ", 500);
+                    flashTemporaryAlert(" -- Use up/down to scroll, or esc to close -- ", 500);
             }
         }
 
@@ -3573,7 +3866,7 @@ void displayMessageArchive() {
         return;
     }
 
-    height = min(length, MESSAGE_ARCHIVE_VIEW_LINES);
+    height = min(length, MESSAGE_ARCHIVE_VIEW_LINES - 2);
     offset = height;
 
 
@@ -3591,7 +3884,8 @@ void displayMessageArchive() {
 // This is primarily used to display prompts.
 void temporaryMessage(const char *msg, unsigned long flags) {
     char message[COLS];
-    short i, j;
+    short i;
+    color backColor = messageBackColor(0, true);
 
     assureCosmeticRNG;
     strcpy(message, msg);
@@ -3605,11 +3899,9 @@ void temporaryMessage(const char *msg, unsigned long flags) {
     }
 
     for (i=0; i<MESSAGE_LINES; i++) {
-        for (j=0; j<DCOLS; j++) {
-            plotCharWithColor(' ', (windowpos){ mapToWindowX(j), i }, &black, &black);
-        }
+        drawMessageLineBackground(i, &backColor);
     }
-    printString(message, mapToWindowX(0), mapToWindowY(-1), &white, &black, 0);
+    printString(message, mapToWindowX(0), mapToWindowY(-1), &white, &backColor, 0);
     if (flags & REQUIRE_ACKNOWLEDGMENT) {
         waitForAcknowledgment();
         updateMessageDisplay();
@@ -3725,15 +4017,18 @@ void message(const char *msg, unsigned long flags) {
 
 // Only used for the "you die..." message, to enable posthumous inventory viewing.
 void displayMoreSignWithoutWaitingForAcknowledgment() {
+    color backColor = messageBackColor(0, true);
+
     if (strLenWithoutEscapes(displayedMessage[0]) < DCOLS - 8 || messagesUnconfirmed > 0) {
         printString("--MORE--", COLS - 8, MESSAGE_LINES-1, &black, &white, 0);
     } else {
-        printString("--MORE--", COLS - 8, MESSAGE_LINES, &black, &white, 0);
+        printString("--MORE--", COLS - 8, MESSAGE_LINES, &black, &backColor, 0);
     }
 }
 
 void displayMoreSign() {
     short i;
+    color backColor = messageBackColor(0, true);
 
     if (rogue.autoPlayingLevel) {
         return;
@@ -3742,9 +4037,9 @@ void displayMoreSign() {
     if (strLenWithoutEscapes(displayedMessage[0]) < DCOLS - 8 || messagesUnconfirmed > 0) {
         printString("--MORE--", COLS - 8, MESSAGE_LINES-1, &black, &white, 0);
         waitForAcknowledgment();
-        printString("        ", COLS - 8, MESSAGE_LINES-1, &black, &black, 0);
+        printString("        ", COLS - 8, MESSAGE_LINES-1, &backColor, &backColor, 0);
     } else {
-        printString("--MORE--", COLS - 8, MESSAGE_LINES, &black, &white, 0);
+        printString("--MORE--", COLS - 8, MESSAGE_LINES, &black, &backColor, 0);
         waitForAcknowledgment();
         for (i=1; i<=8; i++) {
             refreshDungeonCell((pos){ DCOLS - i, 0 });
@@ -3821,32 +4116,32 @@ const color *messageColorFromVictim(creature *monst) {
 
 void updateMessageDisplay() {
     short i, j, m;
-    color messageColor;
+    color messageColor, backColor;
 
     for (i=0; i<MESSAGE_LINES; i++) {
         messageColor = white;
+        backColor = messageBackColor(i, i < messagesUnconfirmed);
 
         if (i >= messagesUnconfirmed) {
-            applyColorAverage(&messageColor, &black, 50);
-            applyColorAverage(&messageColor, &black, 75 * i / MESSAGE_LINES);
+            applyColorAverage(&messageColor, &black, 35);
+            applyColorAverage(&messageColor, &black, 55 * i / MESSAGE_LINES);
         }
+
+        drawMessageLineBackground(MESSAGE_LINES - i - 1, &backColor);
 
         for (j = m = 0; displayedMessage[i][m] && j < DCOLS; j++, m++) {
 
             while (displayedMessage[i][m] == COLOR_ESCAPE) {
                 m = decodeMessageColor(displayedMessage[i], m, &messageColor); // pulls the message color out and advances m
                 if (i >= messagesUnconfirmed) {
-                    applyColorAverage(&messageColor, &black, 50);
-                    applyColorAverage(&messageColor, &black, 75 * i / MESSAGE_LINES);
+                    applyColorAverage(&messageColor, &black, 35);
+                    applyColorAverage(&messageColor, &black, 55 * i / MESSAGE_LINES);
                 }
             }
 
             plotCharWithColor(displayedMessage[i][m], (windowpos){ mapToWindowX(j), MESSAGE_LINES - i - 1 },
                               &messageColor,
-                              &black);
-        }
-        for (; j < DCOLS; j++) {
-            plotCharWithColor(' ', (windowpos){ mapToWindowX(j), MESSAGE_LINES - i - 1 }, &black, &black);
+                              &backColor);
         }
     }
 }
@@ -3907,6 +4202,8 @@ void refreshSideBar(short focusX, short focusY, boolean focusedEntityMustGoFirst
     creature *closestMonst = NULL;
     item *theItem, *closestItem = NULL;
     char buf[COLS];
+    color sidebarBack = sidebarBackColor(false, false);
+    color sidebarHeaderBack = sidebarSectionColor(false);
     const void *entityList[ROWS] = {0}, *focusEntity = NULL;
     enum entityDisplayTypes entityType[ROWS] = {0}, focusEntityType = EDT_NOTHING;
     pos terrainLocationMap[ROWS];
@@ -3957,17 +4254,17 @@ void refreshSideBar(short focusX, short focusY, boolean focusedEntityMustGoFirst
 
     // Header information for playback mode.
     if (rogue.playbackMode) {
-        printString("   -- PLAYBACK --   ", 0, printY++, &white, &black, 0);
+        printString("    PLAYBACK MODE   ", 0, printY++, &itemMessageColor, &sidebarHeaderBack, 0);
         if (rogue.howManyTurns > 0) {
             sprintf(buf, "Turn %li/%li", rogue.playerTurnNumber, rogue.howManyTurns);
             printProgressBar(0, printY++, buf, rogue.playerTurnNumber, rogue.howManyTurns, &darkPurple, false);
         }
         if (rogue.playbackOOS) {
-            printString("    [OUT OF SYNC]   ", 0, printY++, &badMessageColor, &black, 0);
+            printString("    [OUT OF SYNC]   ", 0, printY++, &badMessageColor, &sidebarBack, 0);
         } else if (rogue.playbackPaused) {
-            printString("      [PAUSED]      ", 0, printY++, &gray, &black, 0);
+            printString("      [PAUSED]      ", 0, printY++, &gray, &sidebarBack, 0);
         }
-        printString("                    ", 0, printY++, &white, &black, 0);
+        clearSidebarLine(printY++, &sidebarBack);
     }
 
     // Now list the monsters that we'll be displaying in the order of their proximity to player (listing the focused first if required).
@@ -4109,10 +4406,10 @@ void refreshSideBar(short focusX, short focusY, boolean focusedEntityMustGoFirst
     if (gotFocusedEntityOnScreen) {
         // Wrap things up.
         for (i=printY; i< ROWS - 1; i++) {
-            printString("                    ", 0, i, &white, &black, 0);
+            clearSidebarLine(i, &sidebarBack);
         }
         sprintf(buf, "  -- Depth: %i --%s   ", rogue.depthLevel, (rogue.depthLevel < 10 ? " " : ""));
-        printString(buf, 0, ROWS - 1, &white, &black, 0);
+        printString(buf, 0, ROWS - 1, &white, &sidebarHeaderBack, 0);
     } else if (!focusedEntityMustGoFirst) {
         // Failed to get the focusMonst printed on the screen. Try again, this time with the focus first.
         refreshSideBar(focusX, focusY, true);
@@ -4325,18 +4622,22 @@ void printHelpScreen() {
     screenDisplayBuffer dbuf;
     clearDisplayBuffer(&dbuf);
 
-    // Print the text to the dbuf.
-    for (i=0; i<BROGUE_HELP_LINE_COUNT && i < ROWS; i++) {
-        printString(helpText[i], mapToWindowX(1), i, &itemMessageColor, &black, &dbuf);
-    }
+    drawReferenceScreen(&dbuf, "Help");
 
-    // Set the dbuf opacity.
-    for (i=0; i<DCOLS; i++) {
-        for (j=0; j<ROWS; j++) {
-            //plotCharWithColor(' ', (windowpos) { mapToWindowX(i), j }, &black, &black);
-            dbuf.cells[mapToWindowX(i)][j].opacity = INTERFACE_OPACITY;
+    // Print the text to the dbuf.
+    for (i=2; i<BROGUE_HELP_LINE_COUNT - 1 && i < ROWS - 2; i++) {
+        if (strLenWithoutEscapes(helpText[i]) > 0) {
+            color rowColor = referenceScreenRowColor(i);
+
+            if (strstr(helpText[i], "-- Commands --")) {
+                drawReferenceSection(&dbuf, "Commands", mapToWindowX(2), i, DCOLS - 4);
+                continue;
+            }
+            fillReferenceRect(&dbuf, mapToWindowX(2), i, DCOLS - 4, 1, &rowColor);
+            printString(helpText[i], mapToWindowX(3), i, &itemMessageColor, &rowColor, &dbuf);
         }
     }
+    drawReferenceFooter(&dbuf, KEYBOARD_LABELS ? "press space or click to continue" : "touch anywhere to continue");
 
     // Display.
     overlayDisplayBuffer(&dbuf);
@@ -4346,7 +4647,9 @@ void printHelpScreen() {
     updateMessageDisplay();
 }
 
-static void printDiscoveries(short category, short count, unsigned short itemCharacter, short x, short y, screenDisplayBuffer *dbuf) {
+static void printDiscoveries(short category, short count, unsigned short itemCharacter,
+                             short x, short y, short width,
+                             screenDisplayBuffer *dbuf) {
     color goodColor, badColor;
     const color *theColor;
     char buf[COLS], buf2[COLS];
@@ -4368,15 +4671,9 @@ static void printDiscoveries(short category, short count, unsigned short itemCha
     for (i = 0; i < count; i++) {
         if (theTable[i].identified) {
             theColor = &white;
-            plotCharToBuffer(itemCharacter, (windowpos){ x, y + i }, &itemColor, &black, dbuf);
         } else {
             theColor = &darkGray;
             magic = magicCharDiscoverySuffix(category, i);
-            if (magic == 1) {
-                plotCharToBuffer(G_GOOD_MAGIC, (windowpos){ x, y + i }, &goodColor, &black, dbuf);
-            } else if (magic == -1) {
-                plotCharToBuffer(G_BAD_MAGIC, (windowpos){ x, y + i }, &badColor, &black, dbuf);
-            }
         }
         strcpy(buf, theTable[i].name);
 
@@ -4390,57 +4687,67 @@ static void printDiscoveries(short category, short count, unsigned short itemCha
 
         upperCase(buf);
         strcat(buf, " ");
-        printString(buf, x + 2, y + i, theColor, &black, dbuf);
+        color rowColor = referenceScreenRowColor(y + i);
+        fillReferenceRect(dbuf, x - 1, y + i, width, 1, &rowColor);
+        if (theTable[i].identified) {
+            plotCharToBuffer(itemCharacter, (windowpos){ x, y + i }, &itemColor, &rowColor, dbuf);
+        } else {
+            magic = magicCharDiscoverySuffix(category, i);
+            if (magic == 1) {
+                plotCharToBuffer(G_GOOD_MAGIC, (windowpos){ x, y + i }, &goodColor, &rowColor, dbuf);
+            } else if (magic == -1) {
+                plotCharToBuffer(G_BAD_MAGIC, (windowpos){ x, y + i }, &badColor, &rowColor, dbuf);
+            }
+        }
+        printString(buf, x + 2, y + i, theColor, &rowColor, dbuf);
     }
 }
 
 /// @brief Display the feats screen. Lists all feats and their achievement status.
 void displayFeatsScreen() {
     char availableColorEscape[5] = "", achievedColorEscape[5] = "", failedColorEscape[5] = "";
+    color legendColor = referenceScreenSectionColor();
     encodeMessageColor(availableColorEscape, 0, &white);
     encodeMessageColor(achievedColorEscape, 0, &advancementMessageColor);
     encodeMessageColor(failedColorEscape, 0, &badMessageColor);
 
     screenDisplayBuffer dbuf;
     clearDisplayBuffer(&dbuf);
-
-    // Title
-    char buf[COLS*2] = "-- FEATS --";
-    short y = 1;
-    printString(buf, mapToWindowX((DCOLS - FEAT_NAME_LENGTH - strLenWithoutEscapes(buf)) / 2), y, &flavorTextColor, &black, &dbuf);
+    drawReferenceScreen(&dbuf, "Feats");
+    drawReferenceSection(&dbuf, "Name                         Status  Description",
+                         mapToWindowX(2), 2, DCOLS - 4);
 
     // List of feats, color-coded by status
+    char buf[COLS*2];
     char featColorEscape[5] = "", featStatusChar[2];
+    short y = 3;
     for (int i = 0; i < gameConst->numberFeats; i++) {
+        color rowColor = referenceScreenRowColor(i);
+        color featTextColor = itemMessageColor;
+
         if (rogue.featRecord[i] == featTable[i].initialValue) {
             strcpy(featColorEscape, availableColorEscape);
             strcpy(featStatusChar," ");
         } else if (rogue.featRecord[i]) {
             strcpy(featColorEscape, achievedColorEscape);
             strcpy(featStatusChar,"+");
+            featTextColor = advancementMessageColor;
         } else {
             strcpy(featColorEscape, failedColorEscape);
             strcpy(featStatusChar,"-");
+            featTextColor = badMessageColor;
         }
         sprintf(buf, "%*s %s%s %s", FEAT_NAME_LENGTH, featTable[i].name, featColorEscape, featStatusChar, featTable[i].description);
-        printString(buf, mapToWindowX(0), y + i + 1, &itemMessageColor, &black, &dbuf);
+        fillReferenceRect(&dbuf, mapToWindowX(2), y + i, DCOLS - 4, 1, &rowColor);
+        printString(buf, mapToWindowX(3), y + i, &featTextColor, &rowColor, &dbuf);
     }
 
     // Legend
-    strcpy(buf,"-- LEGEND --");
-    printString(buf, mapToWindowX((DCOLS - FEAT_NAME_LENGTH - strLenWithoutEscapes(buf)) / 2), ROWS-5, &gray, &black, &dbuf);
-    sprintf(buf, "%sFailed(-)  %sAchieved(+)  ", failedColorEscape, achievedColorEscape);
-    printString(buf, mapToWindowX((DCOLS - FEAT_NAME_LENGTH - strLenWithoutEscapes(buf)) / 2), ROWS-4, &white, &black, &dbuf);
+    fillReferenceRect(&dbuf, mapToWindowX(2), ROWS - 5, DCOLS - 4, 1, &legendColor);
+    sprintf(buf, "%sFailed (-)  %sAchieved (+)  %sAvailable", failedColorEscape, achievedColorEscape, availableColorEscape);
+    printString(buf, mapToWindowX(3), ROWS - 5, &white, &legendColor, &dbuf);
 
-    strcpy(buf,KEYBOARD_LABELS ? "-- press any key to continue --" : "-- touch anywhere to continue --");
-    printString(buf, mapToWindowX((DCOLS - FEAT_NAME_LENGTH - strLenWithoutEscapes(buf)) / 2), ROWS-2, &itemMessageColor, &black, &dbuf);
-
-    // Set the opacity
-    for (int i=0; i<COLS; i++) {
-        for (int j=0; j<ROWS; j++) {
-            dbuf.cells[i][j].opacity = (i < STAT_BAR_WIDTH ? 0 : INTERFACE_OPACITY);
-        }
-    }
+    drawReferenceFooter(&dbuf, KEYBOARD_LABELS ? "press any key to continue" : "touch anywhere to continue");
     const SavedDisplayBuffer rbuf = saveDisplayBuffer();
     overlayDisplayBuffer(&dbuf);
     waitForKeystrokeOrMouseClick();
@@ -4448,36 +4755,35 @@ void displayFeatsScreen() {
 }
 
 void printDiscoveriesScreen() {
-    short i, j, y;
+    short y;
     const SavedDisplayBuffer rbuf = saveDisplayBuffer();
 
     screenDisplayBuffer dbuf;
 
     clearDisplayBuffer(&dbuf);
+    drawReferenceScreen(&dbuf, "Discoveries");
 
-    printString("-- SCROLLS --", mapToWindowX(2), y = mapToWindowY(1), &flavorTextColor, &black, &dbuf);
-    printDiscoveries(SCROLL, gameConst->numberScrollKinds, G_SCROLL, mapToWindowX(3), ++y, &dbuf);
+    y = mapToWindowY(1);
+    drawReferenceSection(&dbuf, "Scrolls", mapToWindowX(2), y, 22);
+    printDiscoveries(SCROLL, gameConst->numberScrollKinds, G_SCROLL, mapToWindowX(3), y + 1, 21, &dbuf);
 
-    printString("-- RINGS --", mapToWindowX(2), y += gameConst->numberScrollKinds + 1, &flavorTextColor, &black, &dbuf);
-    printDiscoveries(RING, NUMBER_RING_KINDS, G_RING, mapToWindowX(3), ++y, &dbuf);
+    y += gameConst->numberScrollKinds + 2;
+    drawReferenceSection(&dbuf, "Rings", mapToWindowX(2), y, 22);
+    printDiscoveries(RING, NUMBER_RING_KINDS, G_RING, mapToWindowX(3), y + 1, 21, &dbuf);
 
-    printString("-- POTIONS --", mapToWindowX(29), y = mapToWindowY(1), &flavorTextColor, &black, &dbuf);
-    printDiscoveries(POTION, gameConst->numberPotionKinds, G_POTION, mapToWindowX(30), ++y, &dbuf);
+    y = mapToWindowY(1);
+    drawReferenceSection(&dbuf, "Potions", mapToWindowX(28), y, 22);
+    printDiscoveries(POTION, gameConst->numberPotionKinds, G_POTION, mapToWindowX(29), y + 1, 21, &dbuf);
 
-    printString("-- STAFFS --", mapToWindowX(53), y = mapToWindowY(1), &flavorTextColor, &black, &dbuf);
-    printDiscoveries(STAFF, NUMBER_STAFF_KINDS, G_STAFF, mapToWindowX(54), ++y, &dbuf);
+    y = mapToWindowY(1);
+    drawReferenceSection(&dbuf, "Staffs", mapToWindowX(53), y, 23);
+    printDiscoveries(STAFF, NUMBER_STAFF_KINDS, G_STAFF, mapToWindowX(54), y + 1, 22, &dbuf);
 
-    printString("-- WANDS --", mapToWindowX(53), y += NUMBER_STAFF_KINDS + 1, &flavorTextColor, &black, &dbuf);
-    printDiscoveries(WAND, gameConst->numberWandKinds, G_WAND, mapToWindowX(54), ++y, &dbuf);
+    y += NUMBER_STAFF_KINDS + 2;
+    drawReferenceSection(&dbuf, "Wands", mapToWindowX(53), y, 23);
+    printDiscoveries(WAND, gameConst->numberWandKinds, G_WAND, mapToWindowX(54), y + 1, 22, &dbuf);
 
-    printString(KEYBOARD_LABELS ? "-- press any key to continue --" : "-- touch anywhere to continue --",
-                mapToWindowX(20), mapToWindowY(DROWS-2), &itemMessageColor, &black, &dbuf);
-
-    for (i=0; i<COLS; i++) {
-        for (j=0; j<ROWS; j++) {
-            dbuf.cells[i][j].opacity = (i < STAT_BAR_WIDTH ? 0 : INTERFACE_OPACITY);
-        }
-    }
+    drawReferenceFooter(&dbuf, KEYBOARD_LABELS ? "press any key to continue" : "touch anywhere to continue");
     overlayDisplayBuffer(&dbuf);
 
     waitForKeystrokeOrMouseClick();
@@ -4699,8 +5005,8 @@ static short creatureHealthChangePercent(creature *monst) {
 short printMonsterInfo(creature *monst, short y, boolean dim, boolean highlight) {
     char buf[COLS * 2], buf2[COLS * 2], monstName[COLS], tempColorEscape[5], grayColorEscape[5];
     enum displayGlyph monstChar;
-    color monstForeColor, monstBackColor, healthBarColor, tempColor;
-    short initialY, i, j, highlightStrength, percent;
+    color monstForeColor, monstBackColor, healthBarColor, tempColor, backColor, sectionBackColor;
+    short initialY, i, percent;
     boolean inPath;
     short oldRNG;
 
@@ -4728,13 +5034,15 @@ short printMonsterInfo(creature *monst, short y, boolean dim, boolean highlight)
     }
 
     initialY = y;
+    backColor = sidebarBackColor(dim, highlight);
+    sectionBackColor = sidebarSectionColor(highlight);
 
     oldRNG = rogue.RNG;
     rogue.RNG = RNG_COSMETIC;
     //assureCosmeticRNG;
 
     if (y < ROWS - 1) {
-        printString("                    ", 0, y, &white, &black, 0); // Start with a blank line
+        clearSidebarLine(y, &sectionBackColor); // Start with a blank line
 
         // Unhighlight if it's highlighted as part of the path.
         inPath = (pmapAt(monst->loc)->flags & IS_IN_PATH) ? true : false;
@@ -4755,7 +5063,7 @@ short printMonsterInfo(creature *monst, short y, boolean dim, boolean highlight)
         }
         plotCharWithColor(monstChar, (windowpos){ 0, y }, &monstForeColor, &monstBackColor);
         if(monst->carriedItem) {
-            plotCharWithColor(monst->carriedItem->displayChar, (windowpos) { 1, y }, &itemColor, &black);
+            plotCharWithColor(monst->carriedItem->displayChar, (windowpos) { 1, y }, &itemColor, &sectionBackColor);
         }
         monsterName(monstName, monst, false);
         upperCase(monstName);
@@ -4775,7 +5083,7 @@ short printMonsterInfo(creature *monst, short y, boolean dim, boolean highlight)
         }
 
         sprintf(buf, ": %s", monstName);
-        printString(buf, monst->carriedItem?2:1, y++, (dim ? &gray : &white), &black, 0);
+        printString(buf, monst->carriedItem?2:1, y++, (dim ? &gray : &white), &sectionBackColor, 0);
     }
 
     // mutation, if any
@@ -4795,7 +5103,7 @@ short printMonsterInfo(creature *monst, short y, boolean dim, boolean highlight)
             buf[i] = ' ';
         }
         buf[24] = '\0';
-        printString(buf, 0, y++, (dim ? &gray : &white), &black, 0);
+        printString(buf, 0, y++, (dim ? &gray : &white), &backColor, 0);
     }
 
     // hit points
@@ -4832,7 +5140,7 @@ short printMonsterInfo(creature *monst, short y, boolean dim, boolean highlight)
         } else if (player.status[STATUS_NUTRITION] > 0) {
             printProgressBar(0, y++, "Nutrition (Faint)", player.status[STATUS_NUTRITION], STOMACH_SIZE, &blueBar, dim);
         } else if (y < ROWS - 1) {
-            printString("      STARVING      ", 0, y++, &badMessageColor, &black, NULL);
+            printString("      STARVING      ", 0, y++, &badMessageColor, &backColor, NULL);
         }
     }
 
@@ -4898,14 +5206,14 @@ short printMonsterInfo(creature *monst, short y, boolean dim, boolean highlight)
                         estimatedArmorValue());
             }
             //buf[20] = '\0';
-            printString("                    ", 0, y, &white, &black, 0);
-            printString(buf, (20 - strLenWithoutEscapes(buf)) / 2, y++, (dim ? &darkGray : &gray), &black, 0);
+            clearSidebarLine(y, &backColor);
+            printString(buf, (SIDEBAR_WIDTH - strLenWithoutEscapes(buf)) / 2, y++, (dim ? &darkGray : &gray), &backColor, 0);
         }
         if (y < ROWS - 1 && rogue.gold) {
             sprintf(buf, "Gold: %li", rogue.gold);
-            buf[20] = '\0';
-            printString("                    ", 0, y, &white, &black, 0);
-            printString(buf, (20 - strLenWithoutEscapes(buf)) / 2, y++, (dim ? &darkGray : &gray), &black, 0);
+            buf[SIDEBAR_WIDTH] = '\0';
+            clearSidebarLine(y, &backColor);
+            printString(buf, (SIDEBAR_WIDTH - strLenWithoutEscapes(buf)) / 2, y++, (dim ? &darkGray : &gray), &backColor, 0);
         }
         if (y < ROWS - 1) {
             tempColorEscape[0] = '\0';
@@ -4923,57 +5231,52 @@ short printMonsterInfo(creature *monst, short y, boolean dim, boolean highlight)
                     tempColorEscape,
                     rogue.stealthRange,
                     grayColorEscape);
-            printString("                    ", 0, y, &white, &black, 0);
-            printString(buf, 1, y++, (dim ? &darkGray : &gray), &black, 0);
+            clearSidebarLine(y, &backColor);
+            printString(buf, 1, y++, (dim ? &darkGray : &gray), &backColor, 0);
         }
     } else if (y < ROWS - 1) {
         if (monst->wasNegated && monst->newPowerCount == monst->totalPowerCount
             && (!player.status[STATUS_HALLUCINATING] || rogue.playbackOmniscience )) {
-            printString("      Negated       ", 0, y++, (dim ? &darkPink : &pink), &black, 0);
+            printString("      Negated       ", 0, y++, (dim ? &darkPink : &pink), &backColor, 0);
         }
         if (!(monst->info.flags & MONST_INANIMATE) && (y < ROWS - 1)) {
             if (player.status[STATUS_HALLUCINATING] && !rogue.playbackOmniscience) {
-                printString(hallucinationStrings[rand_range(0, 9)], 0, y++, (dim ? &darkGray : &gray), &black, 0);
+                printString(hallucinationStrings[rand_range(0, 9)], 0, y++, (dim ? &darkGray : &gray), &backColor, 0);
             } else if (monst->bookkeepingFlags & MB_CAPTIVE) {
-                printString("     (Captive)      ", 0, y++, (dim ? &darkGray : &gray), &black, 0);
+                printString("     (Captive)      ", 0, y++, (dim ? &darkGray : &gray), &backColor, 0);
             } else if ((monst->info.flags & MONST_RESTRICTED_TO_LIQUID)
                         && !cellHasTMFlag(monst->loc, TM_ALLOWS_SUBMERGING)) {
-                printString("     (Helpless)     ", 0, y++, (dim ? &darkGray : &gray), &black, 0);
+                printString("     (Helpless)     ", 0, y++, (dim ? &darkGray : &gray), &backColor, 0);
             } else if (monst->creatureState == MONSTER_SLEEPING) {
-                printString("     (Sleeping)     ", 0, y++, (dim ? &darkGray : &gray), &black, 0);
+                printString("     (Sleeping)     ", 0, y++, (dim ? &darkGray : &gray), &backColor, 0);
             } else if (monst->creatureState == MONSTER_ALLY) {
-                printString("       (Ally)       ", 0, y++, (dim ? &darkGray : &gray), &black, 0);
+                printString("       (Ally)       ", 0, y++, (dim ? &darkGray : &gray), &backColor, 0);
             } else if (monst->creatureState == MONSTER_FLEEING) {
-                printString("     (Fleeing)      ", 0, y++, (dim ? &darkGray : &gray), &black, 0);
+                printString("     (Fleeing)      ", 0, y++, (dim ? &darkGray : &gray), &backColor, 0);
             } else if (monst->creatureState == MONSTER_WANDERING) {
                 if ((monst->bookkeepingFlags & MB_FOLLOWER) && monst->leader && (monst->leader->info.flags & MONST_IMMOBILE)) {
                     // follower of an immobile leader -- i.e. a totem
-                    printString("    (Worshiping)    ", 0, y++, (dim ? &darkGray : &gray), &black, 0);
+                    printString("    (Worshiping)    ", 0, y++, (dim ? &darkGray : &gray), &backColor, 0);
                 } else if ((monst->bookkeepingFlags & MB_FOLLOWER) && monst->leader && (monst->leader->bookkeepingFlags & MB_CAPTIVE)) {
                     // actually a captor/torturer
-                    printString("     (Guarding)     ", 0, y++, (dim ? &darkGray : &gray), &black, 0);
+                    printString("     (Guarding)     ", 0, y++, (dim ? &darkGray : &gray), &backColor, 0);
                 } else {
-                    printString("    (Wandering)     ", 0, y++, (dim ? &darkGray : &gray), &black, 0);
+                    printString("    (Wandering)     ", 0, y++, (dim ? &darkGray : &gray), &backColor, 0);
                 }
             } else if (monst->ticksUntilTurn > max(0, player.ticksUntilTurn) + player.movementSpeed) {
-                printString("   (Off balance)    ", 0, y++, (dim ? &darkGray : &gray), &black, 0);
+                printString("   (Off balance)    ", 0, y++, (dim ? &darkGray : &gray), &backColor, 0);
             } else if (monst->creatureState == MONSTER_TRACKING_SCENT) {
-                printString("     (Hunting)      ", 0, y++, (dim ? &darkGray : &gray), &black, 0);
+                printString("     (Hunting)      ", 0, y++, (dim ? &darkGray : &gray), &backColor, 0);
             }
         }
     }
 
     if (y < ROWS - 1) {
-        printString("                    ", 0, y++, (dim ? &darkGray : &gray), &black, 0);
+        clearSidebarLine(y++, &backColor);
     }
 
     if (highlight) {
-        for (i=0; i<20; i++) {
-            highlightStrength = smoothHiliteGradient(i, 20-1) / 10;
-            for (j=initialY; j < (y == ROWS - 1 ? y : min(y - 1, ROWS - 1)); j++) {
-                highlightScreenCell(i, j, &white, highlightStrength);
-            }
-        }
+        highlightSidebarBlock(initialY, y == ROWS - 1 ? y : min(y - 1, ROWS - 1));
     }
 
     restoreRNG;
@@ -4994,8 +5297,8 @@ void describeHallucinatedItem(char *buf) {
 short printItemInfo(item *theItem, short y, boolean dim, boolean highlight) {
     char name[COLS * 3];
     enum displayGlyph itemChar;
-    color itemForeColor, itemBackColor;
-    short initialY, i, j, highlightStrength, lineCount;
+    color itemForeColor, itemBackColor, backColor, sectionBackColor;
+    short initialY, i, lineCount;
     boolean inPath;
     short oldRNG;
 
@@ -5004,6 +5307,8 @@ short printItemInfo(item *theItem, short y, boolean dim, boolean highlight) {
     }
 
     initialY = y;
+    backColor = sidebarBackColor(dim, highlight);
+    sectionBackColor = sidebarSectionColor(highlight);
 
     oldRNG = rogue.RNG;
     rogue.RNG = RNG_COSMETIC;
@@ -5033,29 +5338,28 @@ short printItemInfo(item *theItem, short y, boolean dim, boolean highlight) {
         if (dim) {
             applyColorAverage(&itemForeColor, &black, 50);
             applyColorAverage(&itemBackColor, &black, 50);
+        } else if (highlight) {
+            applyColorAugment(&itemForeColor, &black, 100);
+            applyColorAugment(&itemBackColor, &black, 100);
         }
+        clearSidebarLine(y, &sectionBackColor);
         plotCharWithColor(itemChar, (windowpos){ 0, y }, &itemForeColor, &itemBackColor);
-        printString(":                  ", 1, y, (dim ? &gray : &white), &black, 0);
+        printString(":                  ", 1, y, (dim ? &gray : &white), &sectionBackColor, 0);
         if (rogue.playbackOmniscience || !player.status[STATUS_HALLUCINATING]) {
             itemName(theItem, name, true, true, (dim ? &gray : &white));
         } else {
             describeHallucinatedItem(name);
         }
         upperCase(name);
-        lineCount = wrapText(NULL, name, 20-3);
+        lineCount = wrapText(NULL, name, SIDEBAR_WIDTH - 3);
         for (i=initialY + 1; i <= initialY + lineCount + 1 && i < ROWS - 1; i++) {
-            printString("                    ", 0, i, (dim ? &darkGray : &gray), &black, 0);
+            clearSidebarLine(i, &backColor);
         }
-        y = printStringWithWrapping(name, 3, y, 20-3, (dim ? &gray : &white), &black, NULL); // Advances y.
+        y = printStringWithWrapping(name, 3, y, SIDEBAR_WIDTH - 3, (dim ? &gray : &white), &sectionBackColor, NULL); // Advances y.
     }
 
     if (highlight) {
-        for (i=0; i<20; i++) {
-            highlightStrength = smoothHiliteGradient(i, 20-1) / 10;
-            for (j=initialY; j <= y && j < ROWS - 1; j++) {
-                highlightScreenCell(i, j, &white, highlightStrength);
-            }
-        }
+        highlightSidebarBlock(initialY, min(y + 1, ROWS - 1));
     }
     y += 2;
 
@@ -5066,8 +5370,8 @@ short printItemInfo(item *theItem, short y, boolean dim, boolean highlight) {
 // Returns the y-coordinate after the last line printed.
 short printTerrainInfo(short x, short y, short py, const char *description, boolean dim, boolean highlight) {
     enum displayGlyph displayChar;
-    color foreColor, backColor;
-    short initialY, i, j, highlightStrength, lineCount;
+    color foreColor, displayBackColor, backColor, sectionBackColor;
+    short initialY, i, lineCount;
     boolean inPath;
     char name[DCOLS*2];
     color textColor;
@@ -5078,6 +5382,8 @@ short printTerrainInfo(short x, short y, short py, const char *description, bool
     }
 
     initialY = py;
+    backColor = sidebarBackColor(dim, highlight);
+    sectionBackColor = sidebarSectionColor(highlight);
 
     oldRNG = rogue.RNG;
     rogue.RNG = RNG_COSMETIC;
@@ -5087,38 +5393,37 @@ short printTerrainInfo(short x, short y, short py, const char *description, bool
         // Unhighlight if it's highlighted as part of the path.
         inPath = (pmap[x][y].flags & IS_IN_PATH) ? true : false;
         pmap[x][y].flags &= ~IS_IN_PATH;
-        getCellAppearance((pos){ x, y }, &displayChar, &foreColor, &backColor);
+        getCellAppearance((pos){ x, y }, &displayChar, &foreColor, &displayBackColor);
         applyColorBounds(&foreColor, 0, 100);
-        applyColorBounds(&backColor, 0, 100);
+        applyColorBounds(&displayBackColor, 0, 100);
         if (inPath) {
             pmap[x][y].flags |= IS_IN_PATH;
         }
         if (dim) {
             applyColorAverage(&foreColor, &black, 50);
-            applyColorAverage(&backColor, &black, 50);
+            applyColorAverage(&displayBackColor, &black, 50);
+        } else if (highlight) {
+            applyColorAugment(&foreColor, &black, 100);
+            applyColorAugment(&displayBackColor, &black, 100);
         }
-        plotCharWithColor(displayChar, (windowpos){ 0, py }, &foreColor, &backColor);
-        printString(":                  ", 1, py, (dim ? &gray : &white), &black, 0);
+        clearSidebarLine(py, &sectionBackColor);
+        plotCharWithColor(displayChar, (windowpos){ 0, py }, &foreColor, &displayBackColor);
+        printString(":                  ", 1, py, (dim ? &gray : &white), &sectionBackColor, 0);
         strcpy(name, description);
         upperCase(name);
-        lineCount = wrapText(NULL, name, 20-3);
+        lineCount = wrapText(NULL, name, SIDEBAR_WIDTH - 3);
         for (i=initialY + 1; i <= initialY + lineCount + 1 && i < ROWS - 1; i++) {
-            printString("                    ", 0, i, (dim ? &darkGray : &gray), &black, 0);
+            clearSidebarLine(i, &backColor);
         }
         textColor = flavorTextColor;
         if (dim) {
             applyColorScalar(&textColor, 50);
         }
-        py = printStringWithWrapping(name, 3, py, 20-3, &textColor, &black, NULL); // Advances y.
+        py = printStringWithWrapping(name, 3, py, SIDEBAR_WIDTH - 3, &textColor, &sectionBackColor, NULL); // Advances y.
     }
 
     if (highlight) {
-        for (i=0; i<20; i++) {
-            highlightStrength = smoothHiliteGradient(i, 20-1) / 10;
-            for (j=initialY; j <= py && j < ROWS - 1; j++) {
-                highlightScreenCell(i, j, &white, highlightStrength);
-            }
-        }
+        highlightSidebarBlock(initialY, min(py + 1, ROWS - 1));
     }
     py += 2;
 
@@ -5186,6 +5491,14 @@ static void drawTextBoxPanel(short x, short y, short width, short height, const 
     }
 }
 
+static color textBoxButtonColor(const color *panelBackColor) {
+    color buttonColor = *panelBackColor;
+
+    applyColorAugment(&buttonColor, &white, 7);
+    applyColorAverage(&buttonColor, &buttonHoverColor, 8);
+    return buttonColor;
+}
+
 // y and width are optional and will be automatically calculated if width <= 0.
 // Width will automatically be widened if the text would otherwise fall off the bottom of the
 // screen, and x will be adjusted to keep the widening box from spilling off the right of the
@@ -5241,7 +5554,7 @@ short printTextBox(char *textBuf, short x, short y, short width,
         padLines = 2 + TEXT_BOX_BUTTON_GAP;
         for (i=0; i<buttonCount; i++) {
             if (buttons[i].flags & B_DRAW) {
-                buttons[i].buttonColor = panelBackColor;
+                buttons[i].buttonColor = textBoxButtonColor(&panelBackColor);
                 buttons[i].opacity = 100;
                 buttons[i].flags &= ~B_GRADIENT;
                 bx -= strLenWithoutEscapes(buttons[i].text) + 2;
@@ -5305,37 +5618,37 @@ unsigned long printCarriedItemDetails(item *theItem,
         encodeMessageColor(whiteColorEscape, 0, &white);
 
         if (theItem->category & (FOOD | SCROLL | POTION | WAND | STAFF | CHARM)) {
-            sprintf(buttons[b].text, "   %sa%spply   ", goldColorEscape, whiteColorEscape);
+            sprintf(buttons[b].text, " Apply %sa%s ", goldColorEscape, whiteColorEscape);
             buttons[b].hotkey[0] = APPLY_KEY;
             b++;
         }
         if (theItem->category & (ARMOR | WEAPON | RING)) {
             if (theItem->flags & ITEM_EQUIPPED) {
-                sprintf(buttons[b].text, "  %sr%semove   ", goldColorEscape, whiteColorEscape);
+                sprintf(buttons[b].text, " Remove %sr%s ", goldColorEscape, whiteColorEscape);
                 buttons[b].hotkey[0] = UNEQUIP_KEY;
                 b++;
             } else {
-                sprintf(buttons[b].text, "   %se%squip   ", goldColorEscape, whiteColorEscape);
+                sprintf(buttons[b].text, " Equip %se%s ", goldColorEscape, whiteColorEscape);
                 buttons[b].hotkey[0] = EQUIP_KEY;
                 b++;
             }
         }
-        sprintf(buttons[b].text, "   %sd%srop    ", goldColorEscape, whiteColorEscape);
+        sprintf(buttons[b].text, " Drop %sd%s ", goldColorEscape, whiteColorEscape);
         buttons[b].hotkey[0] = DROP_KEY;
         b++;
 
-        sprintf(buttons[b].text, "   %st%shrow   ", goldColorEscape, whiteColorEscape);
+        sprintf(buttons[b].text, " Throw %st%s ", goldColorEscape, whiteColorEscape);
         buttons[b].hotkey[0] = THROW_KEY;
         b++;
 
         if (itemCanBeCalled(theItem)) {
-            sprintf(buttons[b].text, "   %sc%sall    ", goldColorEscape, whiteColorEscape);
+            sprintf(buttons[b].text, " Call %sc%s ", goldColorEscape, whiteColorEscape);
             buttons[b].hotkey[0] = CALL_KEY;
             b++;
         }
 
         if (KEYBOARD_LABELS) {
-            sprintf(buttons[b].text, "  %sR%selabel  ", goldColorEscape, whiteColorEscape);
+            sprintf(buttons[b].text, " Relabel %sR%s ", goldColorEscape, whiteColorEscape);
             buttons[b].hotkey[0] = RELABEL_KEY;
             b++;
         }

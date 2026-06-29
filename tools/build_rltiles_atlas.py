@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 from pathlib import Path
 from typing import Any
@@ -81,6 +82,9 @@ FILL_GLYPHS = {
 
 
 def repo_root() -> Path:
+    override = os.environ.get("CURSEDBROGUE_ROOT")
+    if override:
+        return Path(override).resolve()
     return Path(__file__).resolve().parents[1]
 
 
@@ -160,21 +164,24 @@ def generated_text_tile(text: str, font_path: Path) -> Image.Image:
         return tile
 
     max_width = ATLAS_TILE_WIDTH - 12
-    max_height = ATLAS_TILE_HEIGHT - 42
-    size = 150
+    target_x_top = ATLAS_TILE_HEIGHT - 46 - 100
+    bottom_margin = 8
+    size = 300
     font = load_font(font_path, size)
     draw = ImageDraw.Draw(tile)
     while size > 8:
         font = load_font(font_path, size)
         bbox = draw.textbbox((0, 0), text, font=font)
+        reference_bbox = draw.textbbox((0, 0), "x", font=font)
         width = bbox[2] - bbox[0]
-        height = bbox[3] - bbox[1]
-        if width <= max_width and height <= max_height:
+        y = target_x_top - reference_bbox[1]
+        top = y + bbox[1]
+        bottom = y + bbox[3]
+        if width <= max_width and top >= 0 and bottom <= ATLAS_TILE_HEIGHT - bottom_margin:
             break
         size -= 4
 
     x = (ATLAS_TILE_WIDTH - width) // 2 - bbox[0]
-    y = (ATLAS_TILE_HEIGHT - height) // 2 - bbox[1]
     draw.text((x, y), text, fill=(255, 255, 255, 255), font=font)
     return tile
 

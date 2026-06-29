@@ -1,6 +1,16 @@
 Brogue CE
 =========
 
+## CursedBrogue Fork
+
+This fork packages a visual CursedBrogue build of BrogueCE with an RLTiles-based atlas, Monogram UI text, fog/wall-edge presentation changes, refreshed menus, and a local tile manager for testing alternate tilemaps.
+
+- Player guide: [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md)
+- Project notes: [`docs/CURSEDBROGUE_INFO.md`](docs/CURSEDBROGUE_INFO.md)
+- Release packaging: [`docs/RELEASE_PACKAGING.md`](docs/RELEASE_PACKAGING.md)
+
+For a no-tooling Windows build, download `CursedBrogue-windows.zip`, extract it, and run `Play CursedBrogue.bat`. Run `Open Tile Manager.bat` to review or replace tiles.
+
 > *Countless adventurers before you have descended this torch-lit staircase,
 > seeking the promised riches below. As you reach the bottom and step into
 > the wide cavern, the doors behind you seal with a powerful magic...*

@@ -8,6 +8,8 @@ import json
 import os
 import subprocess
 import sys
+import threading
+import webbrowser
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -20,7 +22,10 @@ RLTILES_MAPPING = Path("tools/rltiles_brogue_map.json")
 MSYS2_ROOT = Path("C:/msys64")
 MINGW_BIN = MSYS2_ROOT / "mingw64/bin"
 MSYS2_ENV = MSYS2_ROOT / "usr/bin/env.exe"
-BROGUE_EXE = Path("bin/brogue.exe")
+BROGUE_EXE_CANDIDATES = (
+    Path("bin/CursedBrogue.exe"),
+    Path("bin/brogue.exe"),
+)
 
 
 class BadRequest(ValueError):
@@ -28,7 +33,17 @@ class BadRequest(ValueError):
 
 
 def repo_root() -> Path:
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent
     return Path(__file__).resolve().parents[1]
+
+
+def brogue_exe(root: Path) -> Path:
+    for candidate in BROGUE_EXE_CANDIDATES:
+        path = root / candidate
+        if path.exists():
+            return path
+    return root / BROGUE_EXE_CANDIDATES[-1]
 
 
 def relative_path(root: Path, path: Path) -> str:
@@ -178,28 +193,63 @@ def run_command(args: list[str], root: Path, env: dict[str, str] | None = None) 
 
 
 def run_python(root: Path, args: list[str]) -> dict[str, Any]:
-    return run_command([sys.executable, *args], root)
+    env = os.environ.copy()
+    env["CURSEDBROGUE_ROOT"] = str(root.resolve())
+    if getattr(sys, "frozen", False):
+        return run_command([sys.executable, "--root", str(root), "--script", *args], root, env=env)
+    return run_command([sys.executable, *args], root, env=env)
+
+
+def run_packaged_script(root: Path, script_args: list[str]) -> int:
+    if not script_args:
+        raise BadRequest("Packaged script name is required")
+
+    script = script_args[0].replace("\\", "/")
+    sys.path.insert(0, str(root / "tools"))
+    old_argv = sys.argv[:]
+    old_cwd = Path.cwd()
+    os.environ["CURSEDBROGUE_ROOT"] = str(root.resolve())
+    os.chdir(root)
+    try:
+        sys.argv = [str(root / script), *script_args[1:]]
+        if script == "tools/build_rltiles_atlas.py":
+            import build_rltiles_atlas
+
+            build_rltiles_atlas.build_atlas(build_rltiles_atlas.parse_args())
+            return 0
+        if script == "tools/build_custom_tilemap_atlas.py":
+            import build_custom_tilemap_atlas
+
+            build_custom_tilemap_atlas.main()
+            return 0
+        raise BadRequest(f"Packaged tile manager cannot run {script}")
+    finally:
+        sys.argv = old_argv
+        os.chdir(old_cwd)
 
 
 def build_game(root: Path) -> dict[str, Any]:
     build = run_command(build_game_command(root), root)
+    exe = brogue_exe(root)
     return {
         "ok": build["returncode"] == 0,
         "build": build,
-        "exePath": relative_path(root, root / BROGUE_EXE),
+        "exePath": relative_path(root, exe),
     }
 
 
 def run_game(root: Path) -> dict[str, Any]:
-    exe = root / BROGUE_EXE
+    exe = brogue_exe(root)
     bin_dir = exe.parent
     if not exe.exists():
-        raise BadRequest("bin/brogue.exe does not exist yet. Build the game first.")
-    if not MINGW_BIN.exists():
-        raise BadRequest(f"MinGW64 runtime DLLs were not found at {MINGW_BIN}")
+        raise BadRequest("No game executable was found in bin/. Build the game first or re-extract the release bundle.")
 
     env = os.environ.copy()
-    env["PATH"] = f"{MINGW_BIN};{env.get('PATH', '')}"
+    path_parts = [str(bin_dir)]
+    if MINGW_BIN.exists():
+        path_parts.append(str(MINGW_BIN))
+    path_parts.append(env.get("PATH", ""))
+    env["PATH"] = ";".join(path_parts)
     process = subprocess.Popen(
         [str(exe), "--graphics"],
         cwd=bin_dir,
@@ -312,7 +362,7 @@ class PickerRequestHandler(SimpleHTTPRequestHandler):
                 "pickerProfiles": (self.root / PICKER_PROFILE_DIR).exists(),
                 "msys2": MSYS2_ENV.exists(),
                 "mingwGcc": (MINGW_BIN / "gcc.exe").exists(),
-                "brogueExe": (self.root / BROGUE_EXE).exists(),
+                "brogueExe": brogue_exe(self.root).exists(),
             })
             return
         if parsed.path == "/api/list-picker-configs":
@@ -357,13 +407,16 @@ class PickerRequestHandler(SimpleHTTPRequestHandler):
         self.write_api_response(200 if result.get("ok") else 500, result)
 
 
-def run_server(host: str, port: int, root: Path) -> None:
+def run_server(host: str, port: int, root: Path, open_browser: bool = False) -> None:
     handler = PickerRequestHandler
     server = ThreadingHTTPServer((host, port), handler)
     server.repo_root = root.resolve()  # type: ignore[attr-defined]
     server.quiet = False  # type: ignore[attr-defined]
-    print(f"Tile picker server running at http://{host}:{port}/tile_picker/index.html")
+    url = f"http://{host}:{port}/tile_picker/index.html"
+    print(f"Tile picker server running at {url}")
     print("Press Ctrl+C to stop.")
+    if open_browser:
+        threading.Timer(0.5, lambda: webbrowser.open(url)).start()
     server.serve_forever()
 
 
@@ -372,12 +425,17 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8787)
     parser.add_argument("--root", type=Path, default=repo_root())
+    parser.add_argument("--open", action="store_true", help="open the tile manager in the default browser")
+    parser.add_argument("--script", nargs=argparse.REMAINDER, help=argparse.SUPPRESS)
     return parser.parse_args()
 
 
 def main() -> None:
     args = parse_args()
-    run_server(args.host, args.port, args.root)
+    root = args.root.resolve()
+    if args.script is not None:
+        raise SystemExit(run_packaged_script(root, args.script))
+    run_server(args.host, args.port, root, open_browser=args.open)
 
 
 if __name__ == "__main__":
