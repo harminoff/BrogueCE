@@ -142,7 +142,7 @@ static void highlightSidebarBlock(short y1, short y2) {
     short i, j, highlightStrength;
 
     for (i = 0; i < SIDEBAR_WIDTH; i++) {
-        highlightStrength = 7 + smoothHiliteGradient(i, SIDEBAR_WIDTH - 1) / 6;
+        highlightStrength = 10 + smoothHiliteGradient(i, SIDEBAR_WIDTH - 1) / 4;
         for (j = y1; j < y2 && j < ROWS - 1; j++) {
             highlightScreenCell(i, j, &white, highlightStrength);
         }
@@ -152,7 +152,10 @@ static void highlightSidebarBlock(short y1, short y2) {
 static color messageBackColor(short age, boolean active) {
     color backColor = interfaceBoxColor;
 
-    applyColorAverage(&backColor, &black, active ? 8 : 24 + 10 * age);
+    applyColorAverage(&backColor, &black, active ? 6 : 18 + 12 * age);
+    if (active) {
+        applyColorAverage(&backColor, &buttonHoverColor, 5);
+    }
     return backColor;
 }
 
@@ -190,10 +193,13 @@ static color messageArchiveRowColor(short row, short height, boolean newest) {
 
 static void drawMessageLineBackground(short y, const color *backColor) {
     short j;
+    color separatorColor = *backColor;
 
     for (j = 0; j < DCOLS; j++) {
         plotCharWithColor(' ', (windowpos){ mapToWindowX(j), y }, backColor, backColor);
     }
+    applyColorAugment(&separatorColor, &white, y == MESSAGE_LINES - 1 ? 9 : 4);
+    plotCharWithColor(' ', (windowpos){ mapToWindowX(0) - 1, y }, &separatorColor, &separatorColor);
 }
 
 static color referenceScreenBackColor(void) {
@@ -728,6 +734,16 @@ static void drawBottomBarSeparator(short x, const color *backColor) {
     plotCharWithColor(' ', (windowpos){ x, ROWS - 1 }, &separatorColor, &separatorColor);
 }
 
+static void drawBottomBarButtonShelf(const brogueButton *button, boolean toolButton) {
+    short x = max(mapToWindowX(0), button->x - 1);
+    short width = min(COLS - x, strLenWithoutEscapes(button->text) + 2);
+    color shelfColor = toolButton ? bottomBarToolColor() : bottomBarActionColor();
+
+    applyColorAverage(&shelfColor, &black, toolButton ? 4 : 10);
+    applyColorAugment(&shelfColor, &white, toolButton ? 4 : 2);
+    drawChromePanel(x, ROWS - 1, width, 1, &shelfColor);
+}
+
 static void initializeMenuButtons(buttonState *state, brogueButton buttons[5]) {
     short i, x, buttonCount, leftEnd, menuX, inventoryX;
     char goldTextEscape[MAX_MENU_BUTTON_COUNT] = "";
@@ -827,6 +843,9 @@ static void initializeMenuButtons(buttonState *state, brogueButton buttons[5]) {
     buttons[4].x = inventoryX;
 
     drawChromePanel(mapToWindowX(0), ROWS - 1, COLS - mapToWindowX(0), 1, &barBackColor);
+    for (i=0; i<MAX_MENU_BUTTON_COUNT; i++) {
+        drawBottomBarButtonShelf(&(buttons[i]), i >= 3);
+    }
     drawBottomBarSeparator(max(mapToWindowX(0), buttons[3].x - 1), &barBackColor);
 
     initializeButtonState(state,
@@ -4187,6 +4206,59 @@ enum entityDisplayTypes {
     EDT_TERRAIN,
 };
 
+enum sidebarSectionTypes {
+    SIDEBAR_SECTION_NONE = 0,
+    SIDEBAR_SECTION_YOU,
+    SIDEBAR_SECTION_NEARBY,
+    SIDEBAR_SECTION_ITEMS,
+    SIDEBAR_SECTION_DISCOVERIES,
+};
+
+static enum sidebarSectionTypes sidebarSectionForEntity(enum entityDisplayTypes entityType, const void *entity) {
+    if (entityType == EDT_CREATURE) {
+        return entity == &player ? SIDEBAR_SECTION_YOU : SIDEBAR_SECTION_NEARBY;
+    }
+    if (entityType == EDT_ITEM) {
+        return SIDEBAR_SECTION_ITEMS;
+    }
+    if (entityType == EDT_TERRAIN) {
+        return SIDEBAR_SECTION_DISCOVERIES;
+    }
+    return SIDEBAR_SECTION_NONE;
+}
+
+static const char *sidebarSectionTitle(enum sidebarSectionTypes section) {
+    switch (section) {
+        case SIDEBAR_SECTION_YOU:
+            return "YOU";
+        case SIDEBAR_SECTION_NEARBY:
+            return "NEARBY";
+        case SIDEBAR_SECTION_ITEMS:
+            return "ITEMS";
+        case SIDEBAR_SECTION_DISCOVERIES:
+            return "DISCOVERIES";
+        default:
+            return "";
+    }
+}
+
+static short printSidebarSectionHeader(short y, enum sidebarSectionTypes section) {
+    const char *title = sidebarSectionTitle(section);
+    color headerBack = sidebarSectionColor(false);
+    color headerText = itemMessageColor;
+    short titleWidth = strLenWithoutEscapes(title);
+    short x = max(0, (SIDEBAR_WIDTH - titleWidth) / 2);
+
+    if (section == SIDEBAR_SECTION_NONE || y >= ROWS - 1) {
+        return y;
+    }
+
+    applyColorAugment(&headerText, &white, 14);
+    clearSidebarLine(y, &headerBack);
+    printString(title, x, y, &headerText, &headerBack, 0);
+    return y + 1;
+}
+
 // Refreshes the sidebar.
 // Progresses from the closest visible monster to the farthest.
 // If a monster, item or terrain is focused, then display the sidebar with that monster/item highlighted,
@@ -4206,6 +4278,7 @@ void refreshSideBar(short focusX, short focusY, boolean focusedEntityMustGoFirst
     color sidebarHeaderBack = sidebarSectionColor(false);
     const void *entityList[ROWS] = {0}, *focusEntity = NULL;
     enum entityDisplayTypes entityType[ROWS] = {0}, focusEntityType = EDT_NOTHING;
+    enum sidebarSectionTypes currentSection = SIDEBAR_SECTION_NONE, nextSection;
     pos terrainLocationMap[ROWS];
     boolean gotFocusedEntityOnScreen = (focusX >= 0 ? false : true);
     char addedEntity[DCOLS][DROWS];
@@ -4370,6 +4443,14 @@ void refreshSideBar(short focusX, short focusY, boolean focusedEntityMustGoFirst
     // Entities are now listed. Start printing.
 
     for (i=0; i<displayEntityCount && printY < ROWS - 1; i++) { // Bottom line is reserved for the depth.
+        nextSection = sidebarSectionForEntity(entityType[i], entityList[i]);
+        if (nextSection != currentSection) {
+            printY = printSidebarSectionHeader(printY, nextSection);
+            currentSection = nextSection;
+            if (printY >= ROWS - 1) {
+                break;
+            }
+        }
         oldPrintY = printY;
         if (entityType[i] == EDT_CREATURE) {
             x = ((creature *) entityList[i])->loc.x;
@@ -4408,8 +4489,9 @@ void refreshSideBar(short focusX, short focusY, boolean focusedEntityMustGoFirst
         for (i=printY; i< ROWS - 1; i++) {
             clearSidebarLine(i, &sidebarBack);
         }
-        sprintf(buf, "  -- Depth: %i --%s   ", rogue.depthLevel, (rogue.depthLevel < 10 ? " " : ""));
-        printString(buf, 0, ROWS - 1, &white, &sidebarHeaderBack, 0);
+        sprintf(buf, "DEPTH %i", rogue.depthLevel);
+        clearSidebarLine(ROWS - 1, &sidebarHeaderBack);
+        printString(buf, max(0, (SIDEBAR_WIDTH - strLenWithoutEscapes(buf)) / 2), ROWS - 1, &white, &sidebarHeaderBack, 0);
     } else if (!focusedEntityMustGoFirst) {
         // Failed to get the focusMonst printed on the screen. Try again, this time with the focus first.
         refreshSideBar(focusX, focusY, true);
