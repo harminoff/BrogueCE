@@ -1,7 +1,7 @@
 {
   "_meta": {
-    "source": "statico/rltiles rltiles-2d.png and rltiles-2d.json",
-    "notes": "Keys are BrogueCE displayGlyph names. Values are rltiles tile names. Some Brogue-specific glyphs use nearest available rltiles fallbacks."
+    "source": "tile_picker",
+    "notes": "Generated replacement mapping for BrogueCE displayGlyph names."
   },
   "tiles": {
     "G_POTION": "sky_blue",

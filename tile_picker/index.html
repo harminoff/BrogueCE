@@ -27,14 +27,18 @@
       color: var(--text);
       height: 100vh;
       overflow: hidden;
+      display: flex;
+      flex-direction: column;
     }
 
     header {
-      height: 56px;
-      display: flex;
-      align-items: center;
+      flex: 0 0 auto;
+      min-height: 56px;
+      display: grid;
+      grid-template-columns: minmax(160px, 240px) auto 1fr;
+      align-items: start;
       gap: 12px;
-      padding: 0 16px;
+      padding: 8px 16px;
       border-bottom: 1px solid var(--line);
       background: #0d1118;
     }
@@ -43,6 +47,7 @@
       margin: 0;
       font-size: 18px;
       font-weight: 650;
+      line-height: 1.15;
     }
 
     button, input, select {
@@ -69,8 +74,16 @@
       margin-left: auto;
       display: flex;
       align-items: center;
+      justify-content: flex-end;
       gap: 8px;
       flex-wrap: wrap;
+    }
+
+    header button,
+    header input,
+    header select,
+    header .button-like {
+      padding: 6px 9px;
     }
 
     .button-like {
@@ -91,12 +104,17 @@
       width: 74px;
     }
 
+    .profile-name {
+      width: 140px;
+    }
+
     .hidden-input {
       display: none;
     }
 
     .app {
-      height: calc(100vh - 56px);
+      flex: 1 1 auto;
+      min-height: 0;
       display: grid;
       grid-template-columns: 390px 1fr 300px;
       min-width: 980px;
@@ -308,6 +326,9 @@
     <div class="toolbar">
       <button id="exportBtn" type="button">Export Mapping JSON</button>
       <button id="exportProfileBtn" type="button">Export Tilemap Profile</button>
+      <button id="exportPickerConfigBtn" type="button">Export Config</button>
+      <label class="button-like" for="pickerConfigInput">Load Config</label>
+      <input class="hidden-input" id="pickerConfigInput" type="file" accept="application/json,.json">
       <button id="applyRltilesBtn" type="button" disabled>Apply RLTiles</button>
       <button id="applyCustomBtn" type="button" disabled>Apply Custom</button>
       <button id="buildGameBtn" type="button" disabled>Build Game</button>
@@ -317,12 +338,25 @@
         <option value="rltiles">RLTiles</option>
         <option value="custom">Custom</option>
       </select>
-      <label class="button-like" for="customTilemapInput">Load Tilemap</label>
+      <label class="button-like" id="loadTilemapButton" for="customTilemapInput">Load Tilemap</label>
       <input class="hidden-input" id="customTilemapInput" type="file" accept="image/png,image/*">
+      <label class="button-like" id="appendTilemapButton" for="appendTilemapInput">Append Tilemap</label>
+      <input class="hidden-input" id="appendTilemapInput" type="file" accept="image/png,image/*">
       <label class="button-like" for="customManifestInput">Names JSON</label>
       <input class="hidden-input" id="customManifestInput" type="file" accept="application/json,.json">
       <input class="compact-input" id="customTileWidth" type="number" min="1" value="32" title="Custom tile width">
       <input class="compact-input" id="customTileHeight" type="number" min="1" value="32" title="Custom tile height">
+      <label class="button-like" title="Hide fully blank custom source tiles">
+        <input id="hideBlankTiles" type="checkbox" checked>
+        Hide blanks
+      </label>
+      <input class="profile-name" id="savedConfigName" type="text" placeholder="Config name">
+      <button id="savePickerConfigBtn" type="button" disabled>Save</button>
+      <select id="savedConfigSelect" title="Saved configs">
+        <option value="">No saved configs</option>
+      </select>
+      <button id="loadSavedConfigBtn" type="button" disabled>Load</button>
+      <button id="deleteSavedConfigBtn" type="button" disabled>Delete</button>
       <span class="status-line apply-status" id="applyStatus">Static mode</span>
     </div>
   </header>
@@ -342,7 +376,7 @@
 
     <main>
       <div class="pane-head">
-        <input id="rlSearch" type="search" placeholder="Search rltiles by name or index">
+        <input id="rlSearch" type="search" placeholder="Search source tiles by name or index">
         <span class="status-line" id="rlCount"></span>
       </div>
       <div class="rltiles-grid" id="rlGrid"></div>
@@ -359,7 +393,7 @@
             <canvas class="big-brogue" id="bigBrogue" width="128" height="232"></canvas>
           </div>
           <div class="preview-box">
-            <h3>Selected RLTiles</h3>
+            <h3>Selected Source</h3>
             <canvas class="big-rl" id="bigRl" width="32" height="32"></canvas>
           </div>
         </div>
@@ -389,6 +423,11 @@
     const rlByName = new Map(data.rltiles.tiles.map(tile => [tile.name, tile]));
     let sourceMode = "rltiles";
     let customSource = null;
+    let customSourceLoading = false;
+    let customLoadToken = 0;
+    let customSourceCounter = 0;
+    let customNames = [];
+    let pendingCustomNames = [];
     let activeGlyph = data.brogue.tiles[0]?.glyphName ?? null;
     let filteredTiles = data.rltiles.tiles;
 
@@ -399,10 +438,20 @@
     const reviewFilter = document.getElementById("reviewFilter");
     const rlCount = document.getElementById("rlCount");
     const sourceModeSelect = document.getElementById("sourceMode");
+    const loadTilemapButton = document.getElementById("loadTilemapButton");
     const customTilemapInput = document.getElementById("customTilemapInput");
+    const appendTilemapButton = document.getElementById("appendTilemapButton");
+    const appendTilemapInput = document.getElementById("appendTilemapInput");
     const customManifestInput = document.getElementById("customManifestInput");
+    const pickerConfigInput = document.getElementById("pickerConfigInput");
     const customTileWidth = document.getElementById("customTileWidth");
     const customTileHeight = document.getElementById("customTileHeight");
+    const hideBlankTiles = document.getElementById("hideBlankTiles");
+    const savedConfigName = document.getElementById("savedConfigName");
+    const savedConfigSelect = document.getElementById("savedConfigSelect");
+    const savePickerConfigBtn = document.getElementById("savePickerConfigBtn");
+    const loadSavedConfigBtn = document.getElementById("loadSavedConfigBtn");
+    const deleteSavedConfigBtn = document.getElementById("deleteSavedConfigBtn");
     const applyRltilesBtn = document.getElementById("applyRltilesBtn");
     const applyCustomBtn = document.getElementById("applyCustomBtn");
     const buildGameBtn = document.getElementById("buildGameBtn");
@@ -432,6 +481,18 @@
 
     function activeCatalog() {
       if (sourceMode === "custom" && customSource) return customSource;
+      if (sourceMode === "custom" || customSourceLoading) {
+        return {
+          kind: "custom",
+          atlas: {
+            tileWidth: Number(customTileWidth.value) || 32,
+            tileHeight: Number(customTileHeight.value) || Number(customTileWidth.value) || 32,
+            columns: 0
+          },
+          tiles: [],
+          lookup: new Map()
+        };
+      }
       return {
         kind: "rltiles",
         image: rlImage,
@@ -441,15 +502,124 @@
       };
     }
 
+    function makeEmptyCustomSource() {
+      return {
+        kind: "custom",
+        fileName: "",
+        sources: [],
+        atlas: {
+          tileWidth: Number(customTileWidth.value) || 32,
+          tileHeight: Number(customTileHeight.value) || Number(customTileWidth.value) || 32,
+          columns: 0
+        },
+        tiles: [],
+        lookup: new Map(),
+        totalTileCount: 0,
+        blankTileCount: 0
+      };
+    }
+
+    function customLookupKey(sourceId, sourceIndex) {
+      return `${sourceId}:${sourceIndex}`;
+    }
+
+    function firstCustomSourceId() {
+      return customSource?.sources?.[0]?.id || "source_0";
+    }
+
+    function customSourceLabel(source) {
+      return source?.label || source?.fileName || source?.id || "custom";
+    }
+
+    function selectedSourceLabel(tile) {
+      if (!tile) return "Unmapped";
+      if (sourceMode !== "custom") return `${tile.name} (#${tile.index})`;
+      const prefix = customSource?.sources?.length > 1 ? `${tile.sourceLabel}: ` : "";
+      return `${prefix}${tile.name} (#${tile.sourceIndex})`;
+    }
+
+    function normalizeCustomAssignment(assignment) {
+      if (assignment == null) return null;
+      if (typeof assignment === "string" || typeof assignment === "number") {
+        return {sourceId: firstCustomSourceId(), index: Number(assignment)};
+      }
+      if (typeof assignment === "object") {
+        return {
+          ...assignment,
+          sourceId: assignment.sourceId || firstCustomSourceId(),
+          index: Number(assignment.index)
+        };
+      }
+      return null;
+    }
+
     function activeSelections() {
       return sourceMode === "custom" ? customSelections : rlSelections;
     }
 
+    function replaceObject(target, source) {
+      for (const key of Object.keys(target)) delete target[key];
+      Object.assign(target, source || {});
+    }
+
+    function defaultConfigName() {
+      if (sourceMode === "custom" && customSource?.sources?.length) {
+        if (customSource.sources.length === 1) {
+          return customSource.sources[0].fileName.replace(/\.[^.]+$/, "");
+        }
+        return "custom_tilesets";
+      }
+      return "rltiles";
+    }
+
+    function resetCustomSelections() {
+      replaceObject(customSelections, {});
+    }
+
+    function clearActiveSourceForReplacement(statusText = "Choose a tilemap...", invalidatePendingLoads = true) {
+      if (invalidatePendingLoads) {
+        customLoadToken++;
+      }
+      customSource = null;
+      customSourceLoading = true;
+      sourceMode = "custom";
+      resetCustomSelections();
+      updateSourceModeControl();
+      rlSearch.value = "";
+      filteredTiles = [];
+      rlGrid.replaceChildren();
+      rlCount.textContent = "0 / 0";
+      applyStatus.textContent = statusText;
+      renderAll();
+    }
+
+    function updateSourceModeControl() {
+      sourceModeSelect.replaceChildren();
+      const option = document.createElement("option");
+      const usingCustom = sourceMode === "custom" || Boolean(customSource) || customSourceLoading;
+      option.value = usingCustom ? "custom" : "rltiles";
+      option.textContent = usingCustom ? "Custom" : "RLTiles";
+      sourceModeSelect.append(option);
+      sourceModeSelect.value = option.value;
+      sourceMode = option.value;
+    }
+
+    function updateActionButtons() {
+      applyRltilesBtn.hidden = sourceMode !== "rltiles";
+      applyCustomBtn.hidden = sourceMode !== "custom";
+      applyRltilesBtn.disabled = !pickerServerAvailable || sourceMode !== "rltiles";
+      applyCustomBtn.disabled = !pickerServerAvailable || sourceMode !== "custom" || !customSource;
+      savePickerConfigBtn.disabled = !pickerServerAvailable;
+      buildGameBtn.disabled = !gameBuildAvailable;
+      runGameBtn.disabled = !pickerServerAvailable;
+      applyBuildRunBtn.disabled = !gameBuildAvailable;
+    }
+
     function selectedTileForGlyph(glyphName) {
       if (sourceMode === "custom") {
-        const assignment = customSelections[glyphName];
-        if (!assignment || !customSource) return null;
-        return customSource.tiles[assignment.index] ?? null;
+        const assignment = normalizeCustomAssignment(customSelections[glyphName]);
+        if (!assignment || !customSource || !Number.isInteger(assignment.index)) return null;
+        return customSource.lookup.get(customLookupKey(assignment.sourceId, assignment.index)) ?? null;
       }
 
       const selectedName = rlSelections[glyphName] || "";
@@ -458,20 +628,20 @@
 
     function selectedLabel(glyphName) {
       const tile = selectedTileForGlyph(glyphName);
-      if (!tile) return "Unmapped";
-      return sourceMode === "custom" ? `${tile.name} (#${tile.index})` : `${tile.name} (#${tile.index})`;
+      return selectedSourceLabel(tile);
     }
 
     function drawSourceTile(canvas, tile) {
       const ctx = canvas.getContext("2d");
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       const catalog = activeCatalog();
-      if (!tile || !catalog.image.complete) return;
+      const image = sourceMode === "custom" ? tile?.source?.image : catalog.image;
+      if (!tile || !image?.complete) return;
       ctx.imageSmoothingEnabled = false;
-      const tileWidth = catalog.atlas.tileSize ?? catalog.atlas.tileWidth;
-      const tileHeight = catalog.atlas.tileSize ?? catalog.atlas.tileHeight;
+      const tileWidth = tile.tileWidth ?? catalog.atlas.tileSize ?? catalog.atlas.tileWidth;
+      const tileHeight = tile.tileHeight ?? catalog.atlas.tileSize ?? catalog.atlas.tileHeight;
       ctx.drawImage(
-        catalog.image,
+        image,
         tile.column * tileWidth,
         tile.row * tileHeight,
         tileWidth,
@@ -489,7 +659,7 @@
 
     function stateFor(tile) {
       if (sourceMode === "custom") {
-        return customSelections[tile.glyphName] ? "changed" : "unmapped";
+        return selectedTileForGlyph(tile.glyphName) ? "changed" : "unmapped";
       }
 
       const selected = rlSelections[tile.glyphName] || "";
@@ -546,7 +716,10 @@
       const query = rlSearch.value.trim().toLowerCase();
       filteredTiles = catalog.tiles.filter(tile => {
         if (!query) return true;
-        return tile.name.toLowerCase().includes(query) || String(tile.index) === query;
+        return tile.name.toLowerCase().includes(query)
+          || String(tile.index).includes(query)
+          || String(tile.sourceIndex ?? "").includes(query)
+          || String(tile.sourceLabel ?? "").toLowerCase().includes(query);
       });
 
       rlGrid.replaceChildren();
@@ -556,12 +729,17 @@
       for (const tile of visible) {
         const card = document.createElement("button");
         card.type = "button";
-        card.className = `tile-card ${selectedTile?.index === tile.index ? "selected" : ""}`;
-        card.title = `${tile.index}: ${tile.name}`;
+        const isSelected = sourceMode === "custom"
+          ? selectedTile?.sourceId === tile.sourceId && selectedTile?.sourceIndex === tile.sourceIndex
+          : selectedTile?.index === tile.index;
+        card.className = `tile-card ${isSelected ? "selected" : ""}`;
+        card.title = sourceMode === "custom"
+          ? `${tile.sourceLabel} #${tile.sourceIndex}: ${tile.name}`
+          : `${tile.index}: ${tile.name}`;
         card.addEventListener("click", () => {
           if (!activeGlyph) return;
           if (sourceMode === "custom") {
-            customSelections[activeGlyph] = {index: tile.index, name: tile.name};
+            customSelections[activeGlyph] = {sourceId: tile.sourceId, index: tile.sourceIndex, name: tile.name};
           } else {
             rlSelections[activeGlyph] = tile.name;
           }
@@ -570,8 +748,8 @@
 
         const canvas = document.createElement("canvas");
         canvas.className = "rl-thumb";
-        canvas.width = catalog.atlas.tileSize ?? catalog.atlas.tileWidth;
-        canvas.height = catalog.atlas.tileSize ?? catalog.atlas.tileHeight;
+        canvas.width = tile.tileWidth ?? catalog.atlas.tileSize ?? catalog.atlas.tileWidth;
+        canvas.height = tile.tileHeight ?? catalog.atlas.tileSize ?? catalog.atlas.tileHeight;
         drawSourceTile(canvas, tile);
 
         const name = document.createElement("div");
@@ -579,7 +757,9 @@
         name.textContent = tile.name;
         const index = document.createElement("div");
         index.className = "tile-index";
-        index.textContent = `#${tile.index}`;
+        index.textContent = sourceMode === "custom" && customSource?.sources?.length > 1
+          ? `${tile.sourceLabel} #${tile.sourceIndex}`
+          : `#${tile.sourceIndex ?? tile.index}`;
         card.append(canvas, name, index);
         rlGrid.append(card);
       }
@@ -589,6 +769,11 @@
         more.className = "status-line";
         more.textContent = `Showing first ${visible.length}; refine search to see more.`;
         rlGrid.append(more);
+      } else if (catalog.kind === "custom" && !catalog.tiles.length) {
+        const empty = document.createElement("div");
+        empty.className = "status-line";
+        empty.textContent = customSourceLoading ? "Loading tilemap..." : "No custom tiles loaded.";
+        rlGrid.append(empty);
       }
     }
 
@@ -601,7 +786,7 @@
       document.getElementById("detailValue").textContent = tile?.glyphValue ?? "-";
       document.getElementById("detailAtlas").textContent = tile ? `${tile.atlasIndex} (${tile.atlasColumn}, ${tile.atlasRow})` : "-";
       document.getElementById("detailCurrent").textContent = tile ? `${originalMapping[tile.glyphName] ?? ""}` : "-";
-      document.getElementById("detailSelected").textContent = selectedSourceTile ? `${selectedSourceTile.name} (#${selectedSourceTile.index})` : "Unmapped";
+      document.getElementById("detailSelected").textContent = selectedSourceLabel(selectedSourceTile);
       drawBrogueTile(document.getElementById("bigBrogue"), tile);
       drawSourceTile(document.getElementById("bigRl"), selectedSourceTile);
     }
@@ -616,6 +801,7 @@
       }
       document.getElementById("summary").textContent =
         `${data.brogue.tiles.length} Brogue glyphs, ${activeCatalog().tiles.length} source tiles, ${changed} changed, ${unmapped} unmapped`;
+      updateActionButtons();
     }
 
     function renderAll() {
@@ -649,6 +835,78 @@
       downloadJson(profile, "brogue_tilemap_profile.generated.json");
     }
 
+    function customSourcePayload() {
+      if (!customSource?.sources?.length) return {type: "embedded_png_collection", sources: []};
+      return {
+        type: "embedded_png_collection",
+        sources: customSource.sources.map(source => ({
+          id: source.id,
+          fileName: source.fileName,
+          tileWidth: source.tileWidth,
+          tileHeight: source.tileHeight,
+          columns: source.columns,
+          names: source.names || [],
+          dataUrl: source.dataUrl
+        }))
+      };
+    }
+
+    function pickerConfigPayload() {
+      const rltilesSelections = {};
+      for (const tile of data.brogue.tiles) {
+        rltilesSelections[tile.glyphName] = rlSelections[tile.glyphName] || "";
+      }
+
+      const config = {
+        _meta: {
+          source: "tile_picker",
+          type: "picker_config",
+          version: 1,
+          notes: "Saved Brogue tile replacement picker session."
+        },
+        activeSource: sourceMode,
+        source: {type: "rltiles"},
+        hideBlankTiles: hideBlankTiles.checked,
+        rltilesSelections,
+        customSelections: {...customSelections}
+      };
+
+      if (sourceMode === "custom" && customSource) {
+        config.source = customSourcePayload();
+      }
+
+      return config;
+    }
+
+    function exportPickerConfig() {
+      downloadJson(pickerConfigPayload(), `${defaultConfigName()}_picker_config.json`);
+    }
+
+    function loadPickerConfigPayload(config) {
+      if (!config || typeof config !== "object") {
+        alert("Picker config must be a JSON object.");
+        return;
+      }
+
+      replaceObject(rlSelections, config.rltilesSelections || config.tiles || {});
+      replaceObject(customSelections, config.customSelections || {});
+      hideBlankTiles.checked = config.hideBlankTiles !== false;
+
+      const source = config.source || {};
+      if (source.type === "embedded_png" || source.type === "embedded_png_collection") {
+        loadCustomSourcesFromConfig(source, "Config loaded");
+      } else {
+        customSource = null;
+        customNames = [];
+        resetCustomSelections();
+        sourceMode = "rltiles";
+        updateSourceModeControl();
+        savedConfigName.value = defaultConfigName();
+        applyStatus.textContent = "Config loaded";
+        renderAll();
+      }
+    }
+
     function customProfilePayload() {
       if (!customSource) {
         alert("Load a custom tilemap first.");
@@ -668,14 +926,7 @@
           notes: "Generated embedded custom tilemap profile for BrogueCE.",
           unmappedCount: data.brogue.tiles.length - Object.keys(sortedTiles).length
         },
-        source: {
-          type: "embedded_png",
-          fileName: customSource.fileName,
-          tileWidth: customSource.atlas.tileWidth,
-          tileHeight: customSource.atlas.tileHeight,
-          columns: customSource.atlas.columns,
-          dataUrl: customSource.dataUrl
-        },
+        source: customSourcePayload(),
         tiles: sortedTiles
       };
       return output;
@@ -695,6 +946,16 @@
 
     function parseManifestNames(rawText) {
       const parsed = JSON.parse(rawText);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        if (parsed.tileSize) {
+          customTileWidth.value = parsed.tileSize;
+          customTileHeight.value = parsed.tileSize;
+        } else {
+          if (parsed.tileWidth) customTileWidth.value = parsed.tileWidth;
+          if (parsed.tileHeight) customTileHeight.value = parsed.tileHeight;
+        }
+      }
+
       if (Array.isArray(parsed)) {
         return parsed.map((item, index) => typeof item === "string" ? item : item?.name || `tile_${String(index).padStart(4, "0")}`);
       }
@@ -718,53 +979,334 @@
       return [];
     }
 
-    function rebuildCustomCatalog(names = []) {
-      if (!customSource) return;
-      const tileWidth = Number(customTileWidth.value) || 32;
-      const tileHeight = Number(customTileHeight.value) || tileWidth;
-      const columns = Math.floor(customSource.image.naturalWidth / tileWidth);
-      const rows = Math.floor(customSource.image.naturalHeight / tileHeight);
-      const tiles = [];
-      for (let index = 0; index < columns * rows; index++) {
-        tiles.push({
-          index,
-          name: names[index] || `tile_${String(index).padStart(4, "0")}`,
-          column: index % columns,
-          row: Math.floor(index / columns)
-        });
+    function sourceTileLooksBlank(image, tileWidth, tileHeight, columns, index) {
+      const sourceX = (index % columns) * tileWidth;
+      const sourceY = Math.floor(index / columns) * tileHeight;
+      const canvas = sourceTileLooksBlank.canvas ||= document.createElement("canvas");
+      canvas.width = tileWidth;
+      canvas.height = tileHeight;
+      const ctx = canvas.getContext("2d", {willReadFrequently: true});
+      ctx.clearRect(0, 0, tileWidth, tileHeight);
+      ctx.drawImage(image, sourceX, sourceY, tileWidth, tileHeight, 0, 0, tileWidth, tileHeight);
+
+      const pixels = ctx.getImageData(0, 0, tileWidth, tileHeight).data;
+      const firstRed = pixels[0];
+      const firstGreen = pixels[1];
+      const firstBlue = pixels[2];
+      const firstAlpha = pixels[3];
+      let hasVisiblePixel = false;
+      let hasBrightPixel = false;
+      let hasMeaningfulVariation = false;
+
+      for (let i = 0; i < pixels.length; i += 4) {
+        const red = pixels[i];
+        const green = pixels[i + 1];
+        const blue = pixels[i + 2];
+        const alpha = pixels[i + 3];
+        if (alpha > 8) {
+          hasVisiblePixel = true;
+          if (red + green + blue > 24) {
+            hasBrightPixel = true;
+          }
+        }
+
+        if (Math.abs(red - firstRed)
+            + Math.abs(green - firstGreen)
+            + Math.abs(blue - firstBlue)
+            + Math.abs(alpha - firstAlpha) > 12) {
+          hasMeaningfulVariation = true;
+        }
+
+        if (hasBrightPixel || (hasVisiblePixel && hasMeaningfulVariation)) {
+          return false;
+        }
       }
 
+      return !hasVisiblePixel || (!hasBrightPixel && !hasMeaningfulVariation);
+    }
+
+    function sourceNamesWithFallback(source) {
+      return Array.isArray(source.names) ? source.names : [];
+    }
+
+    function rebuildCustomCatalog(names = customNames) {
+      if (!customSource) return;
+      customNames = names;
+      const tiles = [];
+      let blankTileCount = 0;
+      let totalTileCount = 0;
+
+      for (const source of customSource.sources) {
+        const tileWidth = Number(source.tileWidth || customTileWidth.value) || 32;
+        const tileHeight = Number(source.tileHeight || customTileHeight.value) || tileWidth;
+        const columns = Number(source.columns) || Math.floor(source.image.naturalWidth / tileWidth);
+        const rows = Math.floor(source.image.naturalHeight / tileHeight);
+        const sourceNames = sourceNamesWithFallback(source);
+        source.tileWidth = tileWidth;
+        source.tileHeight = tileHeight;
+        source.columns = columns;
+        source.totalTileCount = columns * rows;
+        source.blankTileCount = 0;
+        totalTileCount += source.totalTileCount;
+
+        for (let sourceIndex = 0; sourceIndex < source.totalTileCount; sourceIndex++) {
+          if (hideBlankTiles.checked && sourceTileLooksBlank(source.image, tileWidth, tileHeight, columns, sourceIndex)) {
+            blankTileCount++;
+            source.blankTileCount++;
+            continue;
+          }
+
+          tiles.push({
+            index: tiles.length,
+            sourceId: source.id,
+            sourceIndex,
+            source,
+            sourceLabel: customSourceLabel(source),
+            name: sourceNames[sourceIndex] || `tile_${String(sourceIndex).padStart(4, "0")}`,
+            column: sourceIndex % columns,
+            row: Math.floor(sourceIndex / columns),
+            tileWidth,
+            tileHeight
+          });
+        }
+      }
+
+      const firstSource = customSource.sources[0];
       customSource.atlas = {
-        tileWidth,
-        tileHeight,
-        columns
+        tileWidth: firstSource?.tileWidth || Number(customTileWidth.value) || 32,
+        tileHeight: firstSource?.tileHeight || Number(customTileHeight.value) || Number(customTileWidth.value) || 32,
+        columns: firstSource?.columns || 0
       };
+      customSource.fileName = customSource.sources.map(source => source.fileName).join(" + ");
+      customSource.totalTileCount = totalTileCount;
+      customSource.blankTileCount = blankTileCount;
       customSource.tiles = tiles;
-      customSource.lookup = new Map(tiles.map(tile => [tile.name, tile]));
+      customSource.lookup = new Map(tiles.map(tile => [customLookupKey(tile.sourceId, tile.sourceIndex), tile]));
       sourceMode = "custom";
-      sourceModeSelect.value = "custom";
+      updateSourceModeControl();
+      customSourceLoading = false;
+      savedConfigName.value ||= defaultConfigName();
+      const sheetText = `${customSource.sources.length} sheet${customSource.sources.length === 1 ? "" : "s"}`;
+      applyStatus.textContent = hideBlankTiles.checked && blankTileCount
+        ? `Tilemap loaded; ${sheetText}, hid ${blankTileCount} blank tiles`
+        : `Tilemap loaded; ${sheetText}`;
       renderAll();
     }
 
-    function loadCustomTilemap(file) {
-      const reader = new FileReader();
-      reader.addEventListener("load", () => {
-        const image = new Image();
-        image.addEventListener("load", () => {
-          customSource = {
-            kind: "custom",
-            fileName: file.name,
-            dataUrl: reader.result,
-            image,
-            atlas: {},
-            tiles: [],
-            lookup: new Map()
-          };
-          rebuildCustomCatalog();
+    function makeCustomSourceRecord({fileName, dataUrl, image, names = [], id = null, tileWidth = null, tileHeight = null, columns = null}) {
+      const nextId = id || `source_${customSourceCounter++}`;
+      const width = Number(tileWidth || customTileWidth.value) || 32;
+      const height = Number(tileHeight || customTileHeight.value) || width;
+      return {
+        id: nextId,
+        fileName: fileName || "custom_tilemap.png",
+        label: fileName || nextId,
+        dataUrl,
+        image,
+        names,
+        tileWidth: width,
+        tileHeight: height,
+        columns: Number(columns) || Math.floor(image.naturalWidth / width)
+      };
+    }
+
+    function readImageFile(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.addEventListener("load", () => {
+          const image = new Image();
+          image.addEventListener("load", () => resolve({dataUrl: reader.result, image}));
+          image.addEventListener("error", () => reject(new Error("Tilemap failed to load")));
+          image.src = reader.result;
         });
-        image.src = reader.result;
+        reader.addEventListener("error", () => reject(new Error("Tilemap file could not be read")));
+        reader.readAsDataURL(file);
       });
-      reader.readAsDataURL(file);
+    }
+
+    function loadImageFromDataUrl(dataUrl) {
+      return new Promise((resolve, reject) => {
+        const image = new Image();
+        image.addEventListener("load", () => resolve(image));
+        image.addEventListener("error", () => reject(new Error("Embedded tilemap failed to load")));
+        image.src = dataUrl;
+      });
+    }
+
+    async function loadCustomTilemap(file, {append = false} = {}) {
+      const loadToken = ++customLoadToken;
+      const namesForNewTilemap = pendingCustomNames;
+      pendingCustomNames = [];
+      if (!append) {
+        customNames = namesForNewTilemap;
+        clearActiveSourceForReplacement("Loading tilemap...", false);
+      } else {
+        customSourceLoading = true;
+        sourceMode = "custom";
+        updateSourceModeControl();
+        applyStatus.textContent = "Appending tilemap...";
+        renderAll();
+      }
+
+      try {
+        const {dataUrl, image} = await readImageFile(file);
+        if (loadToken !== customLoadToken) return;
+        if (!customSource || !append) {
+          customSource = makeEmptyCustomSource();
+        }
+        customSource.sources.push(makeCustomSourceRecord({
+          fileName: file.name,
+          dataUrl,
+          image,
+          names: namesForNewTilemap
+        }));
+        rebuildCustomCatalog(namesForNewTilemap);
+        savedConfigName.value = defaultConfigName();
+      } catch (error) {
+        if (loadToken !== customLoadToken) return;
+        customSourceLoading = false;
+        if (!append) customSource = null;
+        sourceMode = "custom";
+        updateSourceModeControl();
+        applyStatus.textContent = error.message || "Tilemap failed to load";
+        renderAll();
+      } finally {
+        customTilemapInput.value = "";
+        appendTilemapInput.value = "";
+      }
+    }
+
+    async function loadCustomSourcesFromConfig(source, statusText) {
+      const sourceList = source.type === "embedded_png_collection"
+        ? (Array.isArray(source.sources) ? source.sources : [])
+        : [source];
+      if (!sourceList.length) {
+        alert("Picker config custom source has no embedded tilemaps.");
+        return;
+      }
+
+      const loadToken = ++customLoadToken;
+      customSourceLoading = true;
+      sourceMode = "custom";
+      updateSourceModeControl();
+      applyStatus.textContent = "Loading config...";
+      renderAll();
+
+      try {
+        const loadedSources = [];
+        for (let index = 0; index < sourceList.length; index++) {
+          const item = sourceList[index];
+          const image = await loadImageFromDataUrl(item.dataUrl);
+          loadedSources.push(makeCustomSourceRecord({
+            id: item.id || `source_${index}`,
+            fileName: item.fileName || `loaded_tilemap_${index + 1}.png`,
+            dataUrl: item.dataUrl,
+            image,
+            names: Array.isArray(item.names) ? item.names : [],
+            tileWidth: item.tileWidth || source.tileWidth,
+            tileHeight: item.tileHeight || item.tileWidth || source.tileHeight || source.tileWidth,
+            columns: item.columns
+          }));
+        }
+        if (loadToken !== customLoadToken) return;
+        customSource = makeEmptyCustomSource();
+        customSource.sources = loadedSources;
+        customSourceCounter = Math.max(customSourceCounter, loadedSources.length);
+        customNames = loadedSources[0]?.names || [];
+        if (loadedSources[0]) {
+          customTileWidth.value = loadedSources[0].tileWidth || 32;
+          customTileHeight.value = loadedSources[0].tileHeight || loadedSources[0].tileWidth || 32;
+        }
+        rebuildCustomCatalog(customNames);
+        updateSourceModeControl();
+        savedConfigName.value = defaultConfigName();
+        applyStatus.textContent = statusText;
+        renderAll();
+      } catch (error) {
+        if (loadToken !== customLoadToken) return;
+        customSourceLoading = false;
+        customSource = null;
+        sourceMode = "rltiles";
+        updateSourceModeControl();
+        applyStatus.textContent = "Config load failed";
+        alert(error.message || "Could not load embedded tilemap.");
+        renderAll();
+      }
+    }
+
+    async function refreshSavedConfigs() {
+      if (!pickerServerAvailable) return;
+      try {
+        const response = await fetch("/api/list-picker-configs", {cache: "no-store"});
+        const result = await response.json();
+        const profiles = result.profiles || [];
+        savedConfigSelect.replaceChildren();
+        if (!profiles.length) {
+          const option = document.createElement("option");
+          option.value = "";
+          option.textContent = "No saved configs";
+          savedConfigSelect.append(option);
+        } else {
+          for (const profile of profiles) {
+            const option = document.createElement("option");
+            option.value = profile.name;
+            option.textContent = profile.name;
+            savedConfigSelect.append(option);
+          }
+        }
+        loadSavedConfigBtn.disabled = !profiles.length;
+        deleteSavedConfigBtn.disabled = !profiles.length;
+      } catch (error) {
+        loadSavedConfigBtn.disabled = true;
+        deleteSavedConfigBtn.disabled = true;
+      }
+    }
+
+    async function savePickerConfig() {
+      if (!pickerServerAvailable) {
+        alert("Start the local picker server first: python tile_picker\\serve_picker.py");
+        return;
+      }
+      const name = savedConfigName.value.trim() || defaultConfigName();
+      const result = await postApi(
+        "/api/save-picker-config",
+        {name, profile: pickerConfigPayload()},
+        "Saving config...",
+        "Config saved"
+      );
+      if (result) {
+        savedConfigName.value = result.name;
+        await refreshSavedConfigs();
+        savedConfigSelect.value = result.name;
+      }
+    }
+
+    async function loadSavedConfig() {
+      if (!pickerServerAvailable || !savedConfigSelect.value) return;
+      applyStatus.textContent = "Loading config...";
+      const response = await fetch(`/api/load-picker-config?name=${encodeURIComponent(savedConfigSelect.value)}`, {cache: "no-store"});
+      const result = await response.json();
+      if (!response.ok || !result.ok) {
+        applyStatus.textContent = "Load failed";
+        alert(result.error || "Could not load picker config.");
+        return;
+      }
+      savedConfigName.value = result.name;
+      loadPickerConfigPayload(result.profile);
+    }
+
+    async function deleteSavedConfig() {
+      if (!pickerServerAvailable || !savedConfigSelect.value) return;
+      const name = savedConfigSelect.value;
+      const result = await postApi(
+        "/api/delete-picker-config",
+        {name},
+        "Deleting config...",
+        "Config deleted"
+      );
+      if (result) {
+        await refreshSavedConfigs();
+      }
     }
 
     async function checkPickerServer() {
@@ -783,14 +1325,11 @@
         gameBuildAvailable = false;
       }
 
-      applyRltilesBtn.disabled = !pickerServerAvailable;
-      applyCustomBtn.disabled = !pickerServerAvailable;
-      buildGameBtn.disabled = !gameBuildAvailable;
-      runGameBtn.disabled = !pickerServerAvailable;
-      applyBuildRunBtn.disabled = !gameBuildAvailable;
+      updateActionButtons();
       applyStatus.textContent = pickerServerAvailable
         ? (gameBuildAvailable ? "Server ready" : "Server ready; build tools missing")
         : "Server offline";
+      await refreshSavedConfigs();
     }
 
     function apiErrorMessage(result, fallback) {
@@ -860,6 +1399,10 @@
 
     document.getElementById("exportBtn").addEventListener("click", exportMapping);
     document.getElementById("exportProfileBtn").addEventListener("click", exportCustomProfile);
+    document.getElementById("exportPickerConfigBtn").addEventListener("click", exportPickerConfig);
+    savePickerConfigBtn.addEventListener("click", savePickerConfig);
+    loadSavedConfigBtn.addEventListener("click", loadSavedConfig);
+    deleteSavedConfigBtn.addEventListener("click", deleteSavedConfig);
     applyRltilesBtn.addEventListener("click", applyRltilesMapping);
     applyCustomBtn.addEventListener("click", applyCustomProfile);
     buildGameBtn.addEventListener("click", buildGame);
@@ -877,6 +1420,16 @@
     brogueSearch.addEventListener("input", renderBrogueList);
     reviewFilter.addEventListener("change", renderBrogueList);
     rlSearch.addEventListener("input", renderRlGrid);
+    loadTilemapButton.addEventListener("click", () => {
+      clearActiveSourceForReplacement();
+    });
+    appendTilemapButton.addEventListener("click", () => {
+      sourceMode = "custom";
+      updateSourceModeControl();
+      applyStatus.textContent = customSource?.sources?.length
+        ? "Choose a tilemap to append..."
+        : "Choose first tilemap...";
+    });
     sourceModeSelect.addEventListener("change", () => {
       sourceMode = sourceModeSelect.value;
       if (sourceMode === "custom" && !customSource) {
@@ -890,17 +1443,51 @@
       const file = customTilemapInput.files?.[0];
       if (file) loadCustomTilemap(file);
     });
+    appendTilemapInput.addEventListener("change", () => {
+      const file = appendTilemapInput.files?.[0];
+      if (file) loadCustomTilemap(file, {append: true});
+    });
     customManifestInput.addEventListener("change", () => {
       const file = customManifestInput.files?.[0];
-      if (!file || !customSource) return;
+      if (!file) return;
       const reader = new FileReader();
-      reader.addEventListener("load", () => rebuildCustomCatalog(parseManifestNames(String(reader.result))));
+      reader.addEventListener("load", () => {
+        const parsedNames = parseManifestNames(String(reader.result));
+        if (customSource?.sources?.length) {
+          const targetSource = customSource.sources[customSource.sources.length - 1];
+          targetSource.names = parsedNames;
+          customNames = customSource.sources[0]?.names || parsedNames;
+          rebuildCustomCatalog(customNames);
+          applyStatus.textContent = `Names loaded for ${targetSource.fileName}`;
+        } else {
+          pendingCustomNames = parsedNames;
+          applyStatus.textContent = "Names loaded; now load tilemap";
+        }
+      });
+      reader.readAsText(file);
+    });
+    pickerConfigInput.addEventListener("change", () => {
+      const file = pickerConfigInput.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.addEventListener("load", () => {
+        try {
+          loadPickerConfigPayload(JSON.parse(String(reader.result)));
+        } catch (error) {
+          alert(`Could not load picker config: ${error}`);
+        }
+      });
       reader.readAsText(file);
     });
     customTileWidth.addEventListener("change", () => rebuildCustomCatalog());
     customTileHeight.addEventListener("change", () => rebuildCustomCatalog());
+    hideBlankTiles.addEventListener("change", () => rebuildCustomCatalog());
+    savedConfigSelect.addEventListener("change", () => {
+      if (savedConfigSelect.value) savedConfigName.value = savedConfigSelect.value;
+    });
     brogueImage.addEventListener("load", renderAll);
     rlImage.addEventListener("load", renderAll);
+    updateSourceModeControl();
     renderAll();
     checkPickerServer();
   </script>

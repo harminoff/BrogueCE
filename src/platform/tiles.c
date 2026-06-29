@@ -40,6 +40,8 @@
 
 #define WALL_EDGE_LIGHT_BLEED_PERCENT 18
 #define WALL_EDGE_VISIBLE_BLEED_PERCENT 18
+#define CHASM_EDGE_RIM_PERCENT         28
+#define CHASM_FLOOR_FALLOFF_PERCENT    18
 #define FOG_ALPHA_HIDDEN             242
 #define FOG_ALPHA_REMEMBERED         135
 #define FOG_ALPHA_MAGIC_MAPPED       165
@@ -770,7 +772,7 @@ static boolean screenCellIsDungeonMap(int x, int y) {
 
 static short spriteUnderlayCharIndex(const ScreenTile *tile, int x, int y) {
     short charIndex = tile->charIndex;
-    if (!screenCellIsDungeonMap(x, y) || charIndex < 256 || tileIndexFillsCell(charIndex)) {
+    if (tile->uiOverlay || !screenCellIsDungeonMap(x, y) || charIndex < 256 || tileIndexFillsCell(charIndex)) {
         return 0;
     }
 
@@ -810,7 +812,8 @@ static void renderTileIndex(
 
 
 static short foggedVisualCharIndex(const ScreenTile *tile) {
-    if (tile->fogStatus != FOG_STATUS_VISIBLE
+    if (!tile->uiOverlay
+        && tile->fogStatus != FOG_STATUS_VISIBLE
         && tile->charIndex <= ' '
         && tile->terrainCharIndex >= 256
         && tileIndexFillsCell(tile->terrainCharIndex)) {
@@ -833,6 +836,21 @@ static boolean screenTileIsWall(const ScreenTile *tile, int x, int y) {
     }
 
     return tileIndexIsWall(terrainVariantCharIndex(terrainIndex, variantX, variantY, tile->depth));
+}
+
+
+static boolean screenTileIsChasm(const ScreenTile *tile, int x, int y) {
+    int variantX = tile->mapX >= 0 ? tile->mapX : x;
+    int variantY = tile->mapY >= 0 ? tile->mapY : y;
+    short terrainIndex = tile->terrainCharIndex >= 256
+        ? tile->terrainCharIndex
+        : foggedVisualCharIndex(tile);
+
+    if (terrainIndex < 256) {
+        return false;
+    }
+
+    return terrainVariantCharIndex(terrainIndex, variantX, variantY, tile->depth) == G_CHASM_TILE_INDEX;
 }
 
 
@@ -1214,6 +1232,146 @@ static void renderFogLightOverlay(SDL_Renderer *renderer, int outputWidth, int o
 }
 
 
+static boolean screenTileCanReceiveChasmShadow(const ScreenTile *tile, int x, int y) {
+    return screenTileHasDungeonContext(tile)
+        && !screenTileDrawsUiOverlay(tile)
+        && screenCellIsDungeonMap(x, y)
+        && tile->fogStatus != FOG_STATUS_UNDISCOVERED
+        && !screenTileIsChasm(tile, x, y);
+}
+
+
+static boolean screenTileCastsChasmShadow(const ScreenTile *tile, int x, int y) {
+    return screenTileHasDungeonContext(tile)
+        && !screenTileDrawsUiOverlay(tile)
+        && screenCellIsDungeonMap(x, y)
+        && tile->fogStatus != FOG_STATUS_UNDISCOVERED
+        && screenTileIsChasm(tile, x, y);
+}
+
+
+static void renderChasmRimBand(SDL_Renderer *renderer, SDL_Rect tileRect, int dx, int dy) {
+    int depth = max(2, round((dx ? tileRect.w : tileRect.h) * CHASM_EDGE_RIM_PERCENT / 100.0));
+    int band = max(1, (depth + 2) / 3);
+    const Uint8 alpha[3] = {105, 54, 22};
+
+    for (int i = 0; i < 3; i++) {
+        SDL_Rect shadow = tileRect;
+        if (dx < 0) {
+            shadow.x = tileRect.x + i * band;
+            shadow.w = min(band, tileRect.x + depth - shadow.x);
+        } else if (dx > 0) {
+            shadow.x = tileRect.x + tileRect.w - (i + 1) * band;
+            shadow.w = min(band, tileRect.x + tileRect.w - shadow.x);
+        } else if (dy < 0) {
+            shadow.y = tileRect.y + i * band;
+            shadow.h = min(band, tileRect.y + depth - shadow.y);
+        } else if (dy > 0) {
+            shadow.y = tileRect.y + tileRect.h - (i + 1) * band;
+            shadow.h = min(band, tileRect.y + tileRect.h - shadow.y);
+        }
+
+        if (shadow.w <= 0 || shadow.h <= 0) {
+            continue;
+        }
+
+        if (SDL_SetRenderDrawColor(renderer, 9, 12, 24, alpha[i]) < 0) sdlfatal(__FILE__, __LINE__);
+        if (SDL_RenderFillRect(renderer, &shadow) < 0) sdlfatal(__FILE__, __LINE__);
+    }
+}
+
+
+static SDL_Rect screenCellRect(int x, int y, int outputWidth, int outputHeight) {
+    SDL_Rect rect;
+    rect.x = x * outputWidth / COLS;
+    rect.y = y * outputHeight / ROWS;
+    rect.w = ((x+1) * outputWidth / COLS) - rect.x;
+    rect.h = ((y+1) * outputHeight / ROWS) - rect.y;
+    return rect;
+}
+
+
+static void renderChasmFloorFalloffBand(SDL_Renderer *renderer, SDL_Rect tileRect, int dx, int dy) {
+    int depth = max(2, round((dx ? tileRect.w : tileRect.h) * CHASM_FLOOR_FALLOFF_PERCENT / 100.0));
+    int band = max(1, (depth + 2) / 3);
+    const Uint8 alpha[3] = {48, 22, 8};
+
+    for (int i = 0; i < 3; i++) {
+        SDL_Rect shadow = tileRect;
+        if (dx < 0) {
+            shadow.x = tileRect.x + i * band;
+            shadow.w = min(band, tileRect.x + depth - shadow.x);
+        } else if (dx > 0) {
+            shadow.x = tileRect.x + tileRect.w - (i + 1) * band;
+            shadow.w = min(band, tileRect.x + tileRect.w - shadow.x);
+        } else if (dy < 0) {
+            shadow.y = tileRect.y + i * band;
+            shadow.h = min(band, tileRect.y + depth - shadow.y);
+        } else if (dy > 0) {
+            shadow.y = tileRect.y + tileRect.h - (i + 1) * band;
+            shadow.h = min(band, tileRect.y + tileRect.h - shadow.y);
+        }
+
+        if (shadow.w <= 0 || shadow.h <= 0) {
+            continue;
+        }
+
+        if (SDL_SetRenderDrawColor(renderer, 0, 0, 0, alpha[i]) < 0) sdlfatal(__FILE__, __LINE__);
+        if (SDL_RenderFillRect(renderer, &shadow) < 0) sdlfatal(__FILE__, __LINE__);
+    }
+}
+
+
+static void renderChasmEdgeShadows(SDL_Renderer *renderer, int outputWidth, int outputHeight) {
+    static const int dirs[4][2] = {
+        { 0, -1 },
+        { 1,  0 },
+        { 0,  1 },
+        { -1, 0 }
+    };
+
+    if (SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND) < 0) sdlfatal(__FILE__, __LINE__);
+
+    for (int x = STAT_BAR_WIDTH + 1; x < STAT_BAR_WIDTH + 1 + DCOLS; x++) {
+        int tileWidth = ((x+1) * outputWidth / COLS) - (x * outputWidth / COLS);
+        if (tileWidth == 0) continue;
+
+        for (int y = MESSAGE_LINES; y < MESSAGE_LINES + DROWS; y++) {
+            int tileHeight = ((y+1) * outputHeight / ROWS) - (y * outputHeight / ROWS);
+            if (tileHeight == 0) continue;
+
+            ScreenTile *tile = &screenTiles[y][x];
+            if (!screenTileCastsChasmShadow(tile, x, y)) {
+                continue;
+            }
+
+            SDL_Rect tileRect;
+            tileRect.x = x * outputWidth / COLS;
+            tileRect.y = y * outputHeight / ROWS;
+            tileRect.w = tileWidth;
+            tileRect.h = tileHeight;
+
+            for (int i = 0; i < 4; i++) {
+                int neighborX = x + dirs[i][0];
+                int neighborY = y + dirs[i][1];
+                if (!screenCellIsDungeonMap(neighborX, neighborY)) {
+                    continue;
+                }
+
+                ScreenTile *neighbor = &screenTiles[neighborY][neighborX];
+                if (screenTileCanReceiveChasmShadow(neighbor, neighborX, neighborY)) {
+                    renderChasmRimBand(renderer, tileRect, dirs[i][0], dirs[i][1]);
+                    SDL_Rect neighborRect = screenCellRect(neighborX, neighborY, outputWidth, outputHeight);
+                    renderChasmFloorFalloffBand(renderer, neighborRect, -dirs[i][0], -dirs[i][1]);
+                }
+            }
+        }
+    }
+
+    if (SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE) < 0) sdlfatal(__FILE__, __LINE__);
+}
+
+
 /// Draws everything on screen.
 ///
 /// OpenGL drivers don't like alternating between different textures too much, so we
@@ -1275,7 +1433,8 @@ void updateScreen() {
 
                 ScreenTile *tile = &screenTiles[y][x];
                 short visualCharIndex = foggedVisualCharIndex(tile);
-                boolean foggedBlankCell = tile->fogStatus != FOG_STATUS_VISIBLE
+                boolean foggedBlankCell = !tile->uiOverlay
+                    && tile->fogStatus != FOG_STATUS_VISIBLE
                     && visualCharIndex <= ' '
                     && tile->terrainCharIndex < 256;
 
@@ -1367,6 +1526,7 @@ void updateScreen() {
 
     Uint32 nowMs = SDL_GetTicks();
     updateAmbientParticles(nowMs);
+    renderChasmEdgeShadows(renderer, outputWidth, outputHeight);
     renderFogLightOverlay(renderer, outputWidth, outputHeight);
     renderAmbientParticles(renderer, outputWidth, outputHeight, nowMs);
     SDL_RenderPresent(renderer);

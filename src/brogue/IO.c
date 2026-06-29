@@ -29,6 +29,18 @@
 #include "Globals.h"
 
 #define D_DISABLE_BACKGROUND_COLORS     (WIZARD_MODE && 0)
+#define CURSOR_PATH_HOVER_INTENSITY     48
+#define CURSOR_PATH_KEYBOARD_INTENSITY  62
+#define CURSOR_HOVER_DISTANT_INTENSITY  58
+#define CURSOR_HOVER_NEAR_INTENSITY     100
+#define TEXT_BOX_PADDING                1
+#define TEXT_BOX_BUTTON_GAP             1
+#define TEXT_BOX_BORDER_AUGMENT         18
+#define TEXT_BOX_FILL_AUGMENT           10
+
+static short cursorPathIntensity(void) {
+    return rogue.cursorMode ? CURSOR_PATH_KEYBOARD_INTENSITY : CURSOR_PATH_HOVER_INTENSITY;
+}
 
 // Populates path[][] with a list of coordinates starting at origin and traversing down the map. Returns the number of steps in the path.
 short getPlayerPathOnMap(pos path[1000], short **map, pos origin) {
@@ -90,7 +102,7 @@ void clearCursorPath() {
 void hideCursor() {
     // Drop out of cursor mode if we're in it, and hide the path either way.
     rogue.cursorMode = false;
-    rogue.cursorPathIntensity = (rogue.cursorMode ? 50 : 20);
+    rogue.cursorPathIntensity = cursorPathIntensity();
     rogue.cursorLoc = INVALID_POS;
 }
 
@@ -99,10 +111,10 @@ void showCursor() {
     if (!isPosInMap(rogue.cursorLoc)) {
         rogue.cursorLoc = player.loc;
         rogue.cursorMode = true;
-        rogue.cursorPathIntensity = (rogue.cursorMode ? 50 : 20);
+        rogue.cursorPathIntensity = cursorPathIntensity();
     } else {
         rogue.cursorMode = true;
-        rogue.cursorPathIntensity = (rogue.cursorMode ? 50 : 20);
+        rogue.cursorPathIntensity = cursorPathIntensity();
     }
 }
 
@@ -543,7 +555,7 @@ void mainInputLoop() {
     SavedDisplayBuffer rbuf;
 
     boolean canceled, targetConfirmed, tabKey, focusedOnMonster, focusedOnItem, focusedOnTerrain,
-    playingBack, doEvent, textDisplayed;
+    playingBack, doEvent, textDisplayed, cursorIsDirect;
 
     rogueEvent theEvent;
     short **costMap, **playerPathingMap, **cursorSnapMap;
@@ -556,7 +568,7 @@ void mainInputLoop() {
     rogue.cursorMode = false; // Controls whether the keyboard moves the cursor or the character.
     steps = 0;
 
-    rogue.cursorPathIntensity = (rogue.cursorMode ? 50 : 20);
+    rogue.cursorPathIntensity = cursorPathIntensity();
 
     // Initialize buttons.
     initializeMenuButtons(&state, buttons);
@@ -590,7 +602,7 @@ void mainInputLoop() {
 
             // Path hides when you reach your destination.
             rogue.cursorMode = false;
-            rogue.cursorPathIntensity = (rogue.cursorMode ? 50 : 20);
+            rogue.cursorPathIntensity = cursorPathIntensity();
             rogue.cursorLoc = INVALID_POS;
         }
 
@@ -649,12 +661,13 @@ void mainInputLoop() {
             }
 
             if (isPosInMap(rogue.cursorLoc)) {
+                cursorIsDirect = (steps <= 0
+                                  || posEq(path[steps-1], rogue.cursorLoc)
+                                  || (!playingBack && distanceBetween(player.loc, rogue.cursorLoc) <= 1));
                 hiliteCell(rogue.cursorLoc.x,
                            rogue.cursorLoc.y,
-                           &white,
-                           (steps <= 0
-                            || posEq(path[steps-1], rogue.cursorLoc)
-                            || (!playingBack && distanceBetween(player.loc, rogue.cursorLoc) <= 1) ? 100 : 25),
+                           cursorIsDirect ? &white : &teal,
+                           cursorIsDirect ? CURSOR_HOVER_NEAR_INTENSITY : CURSOR_HOVER_DISTANT_INTENSITY,
                            true);
 
                 oldTargetLoc = rogue.cursorLoc;
@@ -719,7 +732,7 @@ void mainInputLoop() {
             if (playingBack) {
                 if (canceled) {
                     rogue.cursorMode = false;
-                    rogue.cursorPathIntensity = (rogue.cursorMode ? 50 : 20);
+                    rogue.cursorPathIntensity = cursorPathIntensity();
                 }
 
                 if (theEvent.eventType == KEYSTROKE
@@ -5109,6 +5122,28 @@ void rectangularShading(short x, short y, short width, short height,
 
 #define MIN_DEFAULT_INFO_PANEL_WIDTH    33
 
+static void drawTextBoxPanel(short x, short y, short width, short height, const color *backColor) {
+    short i, j;
+    color fillColor = *backColor;
+    color borderColor = *backColor;
+
+    applyColorAugment(&borderColor, &white, TEXT_BOX_BORDER_AUGMENT);
+
+    for (i = x; i < x + width; i++) {
+        for (j = y; j < y + height; j++) {
+            if (!locIsInWindow((windowpos){ i, j })) {
+                continue;
+            }
+
+            color *cellColor = (i == x
+                                || i == x + width - 1
+                                || j == y
+                                || j == y + height - 1) ? &borderColor : &fillColor;
+            plotCharWithColor(' ', (windowpos){ i, j }, cellColor, cellColor);
+        }
+    }
+}
+
 // y and width are optional and will be automatically calculated if width <= 0.
 // Width will automatically be widened if the text would otherwise fall off the bottom of the
 // screen, and x will be adjusted to keep the widening box from spilling off the right of the
@@ -5119,7 +5154,13 @@ void rectangularShading(short x, short y, short width, short height,
 short printTextBox(char *textBuf, short x, short y, short width,
                    const color *foreColor, const color *backColor,
                    brogueButton *buttons, short buttonCount) {
-    short x2, y2, lineCount, i, bx, by, padLines;
+    short x2, y2, lineCount, i, bx, by, padLines, panelX, panelY, panelWidth, panelHeight;
+    color panelBackColor = *backColor;
+
+    if (backColor->red < 10 && backColor->green < 10 && backColor->blue < 20) {
+        panelBackColor = interfaceBoxColor;
+        applyColorAugment(&panelBackColor, &white, TEXT_BOX_FILL_AUGMENT);
+    }
 
     if (width <= 0) {
         // autocalculate y and width
@@ -5151,22 +5192,26 @@ short printTextBox(char *textBuf, short x, short y, short width,
         }
     }
 
+    bx = x2 + width;
+    by = y2 + lineCount + 1;
+
     if (buttonCount > 0) {
-        padLines = 2;
-        bx = x2 + width;
-        by = y2 + lineCount + 1;
+        padLines = 2 + TEXT_BOX_BUTTON_GAP;
         for (i=0; i<buttonCount; i++) {
             if (buttons[i].flags & B_DRAW) {
+                buttons[i].buttonColor = panelBackColor;
+                buttons[i].opacity = 100;
+                buttons[i].flags &= ~B_GRADIENT;
                 bx -= strLenWithoutEscapes(buttons[i].text) + 2;
                 buttons[i].x = bx;
-                buttons[i].y = by;
+                buttons[i].y = by + TEXT_BOX_BUTTON_GAP;
                 if (bx < x2) {
                     // Buttons can wrap to the next line (though are double-spaced).
                     bx = x2 + width - (strLenWithoutEscapes(buttons[i].text) + 2);
                     by += 2;
                     padLines += 2;
                     buttons[i].x = bx;
-                    buttons[i].y = by;
+                    buttons[i].y = by + TEXT_BOX_BUTTON_GAP;
                 }
             }
         }
@@ -5174,11 +5219,13 @@ short printTextBox(char *textBuf, short x, short y, short width,
         padLines = 0;
     }
 
-    screenDisplayBuffer dbuf;
-    clearDisplayBuffer(&dbuf);
-    printStringWithWrapping(textBuf, x2, y2, width, foreColor, backColor, &dbuf);
-    rectangularShading(x2, y2, width, lineCount + padLines, backColor, INTERFACE_OPACITY, &dbuf);
-    overlayDisplayBuffer(&dbuf);
+    panelX = max(0, x2 - TEXT_BOX_PADDING);
+    panelY = max(0, y2 - TEXT_BOX_PADDING);
+    panelWidth = min(COLS - panelX, width + 2 * TEXT_BOX_PADDING - (panelX - (x2 - TEXT_BOX_PADDING)));
+    panelHeight = min(ROWS - panelY, lineCount + padLines + 2 * TEXT_BOX_PADDING - (panelY - (y2 - TEXT_BOX_PADDING)));
+
+    drawTextBoxPanel(panelX, panelY, panelWidth, panelHeight, &panelBackColor);
+    printStringWithWrapping(textBuf, x2, y2, width, foreColor, &panelBackColor, NULL);
 
     if (buttonCount > 0) {
         return buttonInputLoop(buttons, buttonCount, x2, y2, width, by - y2 + 1 + padLines, NULL);
@@ -5190,7 +5237,7 @@ short printTextBox(char *textBuf, short x, short y, short width,
 void printMonsterDetails(creature *monst) {
     char textBuf[COLS * 100];
     monsterDetails(textBuf, monst);
-    printTextBox(textBuf, monst->loc.x, 0, 0, &white, &black, NULL, 0);
+    printTextBox(textBuf, monst->loc.x, 0, 0, &white, &interfaceBoxColor, NULL, 0);
 }
 
 // Displays the item info box with the dark blue background.
@@ -5279,5 +5326,5 @@ void printFloorItemDetails(item *theItem) {
     char textBuf[COLS * 100];
     itemDetails(textBuf, theItem);
 
-    printTextBox(textBuf, theItem->loc.x, 0, 0, &white, &black, NULL, 0);
+    printTextBox(textBuf, theItem->loc.x, 0, 0, &white, &interfaceBoxColor, NULL, 0);
 }

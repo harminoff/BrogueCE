@@ -67,6 +67,29 @@ class ServePickerTests(unittest.TestCase):
             with self.assertRaises(serve_picker.BadRequest):
                 serve_picker.apply_rltiles_mapping(root, {"_meta": {}}, build_atlas=False)
 
+    def test_picker_profiles_can_be_saved_listed_loaded_and_deleted(self) -> None:
+        profile = {
+            "_meta": {"source": "tile_picker", "type": "picker_config"},
+            "source": {"type": "rltiles"},
+            "rltilesSelections": {"G_PLAYER": "human"},
+        }
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+
+            saved = serve_picker.save_picker_profile(root, {"name": "RLTiles baseline", "profile": profile})
+            listed = serve_picker.list_picker_profiles(root)
+            loaded = serve_picker.load_picker_profile(root, "RLTiles baseline")
+            deleted = serve_picker.delete_picker_profile(root, {"name": "RLTiles baseline"})
+            listed_after_delete = serve_picker.list_picker_profiles(root)
+
+            self.assertTrue(saved["ok"])
+            self.assertEqual(saved["name"], "RLTiles_baseline")
+            self.assertEqual(listed["profiles"][0]["name"], "RLTiles_baseline")
+            self.assertEqual(loaded["profile"]["rltilesSelections"]["G_PLAYER"], "human")
+            self.assertTrue(deleted["ok"])
+            self.assertEqual(listed_after_delete["profiles"], [])
+
     def test_build_game_command_uses_msys2_and_repo_temp(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -108,6 +131,8 @@ class ServePickerTests(unittest.TestCase):
 
             self.assertTrue(result["ok"])
             self.assertEqual(result["pid"], 1234)
+            self.assertEqual(popen.call_args.args[0], [str(exe), "--graphics"])
+            self.assertEqual(popen.call_args.kwargs["cwd"], exe.parent)
             launched_env = popen.call_args.kwargs["env"]
             self.assertTrue(launched_env["PATH"].startswith(f"{mingw_bin};"))
 

@@ -23,3 +23,5 @@ __pycache__/
 *.pyc
 tile_picker_server.*.log
 brogue-*.png
+tile_picker/data/applied_custom_tilemap_profile.json
+tools/custom_tilemap_atlas_index.json

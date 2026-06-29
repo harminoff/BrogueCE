@@ -39,7 +39,7 @@ def decode_data_url(data_url: str) -> bytes:
 
 
 def load_source_image(source: dict[str, Any], profile_path: Path) -> Image.Image:
-    source_type = str(source.get("type", ""))
+    source_type = str(source.get("type") or ("embedded_png" if source.get("dataUrl") else "png_path" if source.get("path") else ""))
     if source_type == "embedded_png":
         return Image.open(io.BytesIO(decode_data_url(str(source.get("dataUrl", ""))))).convert("RGBA")
     if source_type == "png_path":
@@ -65,7 +65,43 @@ def source_dimensions(source: dict[str, Any], image: Image.Image) -> tuple[int, 
     return tile_width, tile_height, columns
 
 
-def crop_source_tile(image: Image.Image, tile_width: int, tile_height: int, columns: int, assignment: Any) -> tuple[Image.Image, int, str]:
+def load_source_collection(source: dict[str, Any], profile_path: Path) -> dict[str, dict[str, Any]]:
+    source_type = str(source.get("type", ""))
+    raw_sources = source.get("sources") if source_type == "embedded_png_collection" else [source]
+    if not isinstance(raw_sources, list) or not raw_sources:
+        raise SystemExit("Custom tilemap profile source collection must contain at least one source")
+
+    sources: dict[str, dict[str, Any]] = {}
+    for index, raw_source in enumerate(raw_sources):
+        if not isinstance(raw_source, dict):
+            raise SystemExit("Custom tilemap profile source entries must be objects")
+        source_id = str(raw_source.get("id") or f"source_{index}")
+        if source_id in sources:
+            raise SystemExit(f"Duplicate custom tilemap source id: {source_id}")
+        image = load_source_image(raw_source, profile_path)
+        tile_width, tile_height, columns = source_dimensions(raw_source, image)
+        sources[source_id] = {
+            "id": source_id,
+            "source": raw_source,
+            "image": image,
+            "tile_width": tile_width,
+            "tile_height": tile_height,
+            "columns": columns,
+        }
+    return sources
+
+
+def default_source_id(sources: dict[str, dict[str, Any]]) -> str:
+    return next(iter(sources))
+
+
+def crop_tile_from_bundle(bundle: dict[str, Any], assignment: Any) -> tuple[Image.Image, int, str, str]:
+    image: Image.Image = bundle["image"]
+    tile_width = int(bundle["tile_width"])
+    tile_height = int(bundle["tile_height"])
+    columns = int(bundle["columns"])
+    source_id = str(bundle["id"])
+
     if isinstance(assignment, str):
         source_index = int(assignment)
         source_name = f"tile_{source_index:04d}"
@@ -87,8 +123,17 @@ def crop_source_tile(image: Image.Image, tile_width: int, tile_height: int, colu
     source_x = (source_index % columns) * tile_width
     source_y = (source_index // columns) * tile_height
     if source_x + tile_width > image.width or source_y + tile_height > image.height:
-        raise SystemExit(f"Tile index {source_index} is outside the source image")
-    return image.crop((source_x, source_y, source_x + tile_width, source_y + tile_height)), source_index, source_name
+        raise SystemExit(f"Tile index {source_index} is outside source {source_id}")
+    return image.crop((source_x, source_y, source_x + tile_width, source_y + tile_height)), source_index, source_name, source_id
+
+
+def crop_source_tile(sources: dict[str, dict[str, Any]], assignment: Any) -> tuple[Image.Image, int, str, str]:
+    source_id = default_source_id(sources)
+    if isinstance(assignment, dict) and assignment.get("sourceId"):
+        source_id = str(assignment["sourceId"])
+    if source_id not in sources:
+        raise SystemExit(f"Tile assignment references unknown sourceId: {source_id}")
+    return crop_tile_from_bundle(sources[source_id], assignment)
 
 
 def graphical_glyphs(glyphs: dict[str, int]) -> set[str]:
@@ -101,12 +146,10 @@ def graphical_glyphs(glyphs: dict[str, int]) -> set[str]:
 
 def build_custom_graphic_atlas(
     atlas: Image.Image,
-    source_image: Image.Image,
-    source: dict[str, Any],
+    sources: dict[str, dict[str, Any]],
     glyphs: dict[str, int],
     assignments: dict[str, Any],
 ) -> list[dict[str, Any]]:
-    tile_width, tile_height, columns = source_dimensions(source, source_image)
     expected = graphical_glyphs(glyphs)
     extra = sorted(set(assignments).difference(expected))
     if extra:
@@ -118,7 +161,7 @@ def build_custom_graphic_atlas(
     for glyph_name in sorted(set(assignments).intersection(expected), key=lambda name: glyphs[name]):
         glyph_value = glyphs[glyph_name]
         target_index = glyph_value + rlbuild.GRAPHICS_INDEX_OFFSET
-        source_tile, source_index, source_name = crop_source_tile(source_image, tile_width, tile_height, columns, assignments[glyph_name])
+        source_tile, source_index, source_name, source_id = crop_source_tile(sources, assignments[glyph_name])
         rlbuild.paste_tile(atlas, source_tile, target_index, fill_cell=glyph_name in rlbuild.FILL_GLYPHS)
         entries.append({
             "atlas_index": target_index,
@@ -126,6 +169,8 @@ def build_custom_graphic_atlas(
             "brogue_glyph": glyph_name,
             "brogue_glyph_value": glyph_value,
             "source_type": "custom_tilemap",
+            "source_id": source_id,
+            "source_file_name": sources[source_id]["source"].get("fileName", ""),
             "source_tile_name": source_name,
             "source_tile_index": source_index,
             "fill_cell": glyph_name in rlbuild.FILL_GLYPHS,
@@ -145,12 +190,10 @@ def terrain_assignment(assignments: dict[str, Any], terrain_variants: dict[str, 
 
 def build_custom_terrain_variants(
     atlas: Image.Image,
-    source_image: Image.Image,
-    source: dict[str, Any],
+    sources: dict[str, dict[str, Any]],
     assignments: dict[str, Any],
     terrain_variants: dict[str, Any],
 ) -> list[dict[str, Any]]:
-    tile_width, tile_height, columns = source_dimensions(source, source_image)
     entries = []
     target_index = TERRAIN_VARIANT_START
     for group in ("floor", "wall"):
@@ -161,7 +204,7 @@ def build_custom_terrain_variants(
                 continue
             if isinstance(terrain_variants.get(group), list) and variant_index < len(terrain_variants[group]):
                 assignment = terrain_variants[group][variant_index]
-            source_tile, source_index, source_name = crop_source_tile(source_image, tile_width, tile_height, columns, assignment)
+            source_tile, source_index, source_name, source_id = crop_source_tile(sources, assignment)
             rlbuild.paste_tile(atlas, source_tile, target_index, fill_cell=True)
             entries.append({
                 "atlas_index": target_index,
@@ -169,6 +212,8 @@ def build_custom_terrain_variants(
                 "variant_group": group,
                 "variant_index": variant_index,
                 "source_type": "custom_tilemap",
+                "source_id": source_id,
+                "source_file_name": sources[source_id]["source"].get("fileName", ""),
                 "source_tile_name": source_name,
                 "source_tile_index": source_index,
                 "fill_cell": True,
@@ -194,7 +239,7 @@ def build_custom_atlas(
     if not isinstance(assignments, dict):
         raise SystemExit("Custom tilemap profile must contain a tiles object")
 
-    source_image = load_source_image(source, profile_path)
+    sources = load_source_collection(source, profile_path)
     glyphs = rlbuild.parse_display_glyphs(root / "src" / "brogue" / "Rogue.h")
     font_config = read_json(font_mapping_path or root / "tools" / "rltiles_font_map.json")
     font = font_path or root / "third_party" / "monogram" / "monogram-extended.ttf"
@@ -205,8 +250,8 @@ def build_custom_atlas(
     )
     atlas = Image.new("RGBA", expected_size, (0, 0, 0, 0))
     entries = rlbuild.build_font_atlas(atlas, font_config, font)
-    entries.extend(build_custom_graphic_atlas(atlas, source_image, source, glyphs, assignments))
-    entries.extend(build_custom_terrain_variants(atlas, source_image, source, assignments, profile.get("terrainVariants", {})))
+    entries.extend(build_custom_graphic_atlas(atlas, sources, glyphs, assignments))
+    entries.extend(build_custom_terrain_variants(atlas, sources, assignments, profile.get("terrainVariants", {})))
 
     indexed = {entry["atlas_index"] for entry in entries}
     missing_indices = [index for index in range(rlbuild.ATLAS_ROWS * rlbuild.ATLAS_COLS) if index not in indexed]
