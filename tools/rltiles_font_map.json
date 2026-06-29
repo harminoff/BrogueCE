@@ -1,0 +1,26 @@
+{
+  "_meta": {
+    "notes": "Atlas cells 0-255. Generate printable text and configured symbols from the vendored Monogram font so no BrogueCE font atlas art remains."
+  },
+  "special_symbols": {
+    "0x80": "\u00b7",
+    "0x81": "\u2058",
+    "0x82": "\u25c6",
+    "0x83": "\u028c",
+    "0x84": "\u2648",
+    "0x85": "\u2625",
+    "0x86": "\u266a",
+    "0x87": "\u25cb",
+    "0x89": "\u25cf",
+    "0x8a": "\u26b2",
+    "0x8c": "\u25ce",
+    "0x8d": "\u25c9",
+    "0x8e": "\u25c0",
+    "0x90": "\u2191",
+    "0x91": "\u2193",
+    "0x92": "\u2190",
+    "0x93": "\u2192",
+    "0x96": "\u03a9",
+    "0x99": "\u26a1"
+  }
+}

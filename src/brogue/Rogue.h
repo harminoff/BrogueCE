@@ -2939,6 +2939,13 @@ extern "C" {
                   short xLoc, short yLoc,
                   short backRed, short backGreen, short backBlue,
                   short foreRed, short foreGreen, short foreBlue);
+    void plotCharWithContext(enum displayGlyph inputChar,
+                             short xLoc, short yLoc,
+                             short foreRed, short foreGreen, short foreBlue,
+                             short backRed, short backGreen, short backBlue,
+                             enum displayGlyph terrainChar,
+                             short mapX, short mapY, short depth,
+                             short fogStatus, short uiOverlay);
 
     typedef struct PauseBehavior {
         /// If `interuptForMouseMove` is true, then the pause function will return `true`
@@ -3032,6 +3039,13 @@ extern "C" {
     // by calling `restoreDisplayBuffer()`.
     typedef struct SavedDisplayBuffer {
         screenDisplayBuffer savedScreen;
+        struct {
+            enum displayGlyph terrainChar;
+            short mapX, mapY;
+            short depth;
+            short fogStatus;
+            short uiOverlay;
+        } savedContexts[COLS][ROWS];
     } SavedDisplayBuffer;
     SavedDisplayBuffer saveDisplayBuffer(void);
     void restoreDisplayBuffer(const SavedDisplayBuffer *savedBuf);

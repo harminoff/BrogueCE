@@ -14,3 +14,12 @@ in the root directory of this project.)
 
 If you like them, a commercially-licensed expanded tile set can be found here:
 https://www.oryxdesignlab.com/products/ultimate-roguelike-tileset
+
+This fork's generated tiles.png also incorporates silhouettes derived from the
+public domain roguelike tileset "RLTiles":
+
+http://rltiles.sourceforge.net/
+
+The imported atlas and metadata are vendored from:
+
+https://github.com/statico/rltiles

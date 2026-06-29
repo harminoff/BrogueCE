@@ -29,6 +29,7 @@ struct brogueConsole nullConsole = {
     null_nextKeyOrMouseEvent,
     null_plotChar,
     NULL,
+    NULL,
     null_modifier_held,
     NULL,
     NULL,

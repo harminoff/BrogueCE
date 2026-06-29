@@ -1,0 +1,298 @@
+#!/usr/bin/env python3
+"""Serve the tile picker and apply exported mappings/profiles to this repo."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlparse
+
+
+APPLIED_CUSTOM_PROFILE = Path("tile_picker/data/applied_custom_tilemap_profile.json")
+RLTILES_MAPPING = Path("tools/rltiles_brogue_map.json")
+MSYS2_ROOT = Path("C:/msys64")
+MINGW_BIN = MSYS2_ROOT / "mingw64/bin"
+MSYS2_ENV = MSYS2_ROOT / "usr/bin/env.exe"
+BROGUE_EXE = Path("bin/brogue.exe")
+
+
+class BadRequest(ValueError):
+    """Raised when an API payload is malformed."""
+
+
+def repo_root() -> Path:
+    return Path(__file__).resolve().parents[1]
+
+
+def relative_path(root: Path, path: Path) -> str:
+    return path.resolve().relative_to(root.resolve()).as_posix()
+
+
+def validate_json_object(payload: Any, name: str) -> dict[str, Any]:
+    if not isinstance(payload, dict):
+        raise BadRequest(f"{name} must be a JSON object")
+    return payload
+
+
+def validate_tiles_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    tiles = payload.get("tiles")
+    if not isinstance(tiles, dict):
+        raise BadRequest("Payload must include a top-level tiles object")
+    return tiles
+
+
+def write_json(path: Path, payload: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+
+
+def msys_path(path: Path) -> str:
+    resolved = path.resolve()
+    drive = resolved.drive.rstrip(":").lower()
+    tail = resolved.relative_to(resolved.anchor).as_posix()
+    return f"/{drive}/{tail}"
+
+
+def msys2_build_temp(root: Path) -> Path:
+    temp = root / ".tmp-build"
+    temp.mkdir(parents=True, exist_ok=True)
+    return temp
+
+
+def build_game_command(root: Path) -> list[str]:
+    if not MSYS2_ENV.exists():
+        raise BadRequest(f"MSYS2 was not found at {MSYS2_ROOT}")
+    if not (MINGW_BIN / "gcc.exe").exists():
+        raise BadRequest("MinGW64 GCC is not installed in MSYS2")
+
+    temp = msys2_build_temp(root)
+    temp_windows = temp.as_posix()
+    script = (
+        "export PATH=/mingw64/bin:/usr/bin:$PATH; "
+        f"cd {msys_path(root)}; "
+        "make SYSTEM=WINDOWS CC=gcc CFLAGS=-pipe SDL_CONFIG=/mingw64/bin/sdl2-config bin/brogue.exe"
+    )
+    return [
+        str(MSYS2_ENV),
+        "MSYSTEM=MINGW64",
+        "CHERE_INVOKING=1",
+        f"HOME={temp_windows}",
+        f"TMPDIR={temp_windows}",
+        f"TEMP={temp_windows}",
+        f"TMP={temp_windows}",
+        "/usr/bin/bash",
+        "-lc",
+        script,
+    ]
+
+
+def run_command(args: list[str], root: Path, env: dict[str, str] | None = None) -> dict[str, Any]:
+    completed = subprocess.run(
+        args,
+        cwd=root,
+        env=env,
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+    )
+    return {
+        "command": " ".join(args),
+        "returncode": completed.returncode,
+        "output": completed.stdout,
+    }
+
+
+def run_python(root: Path, args: list[str]) -> dict[str, Any]:
+    return run_command([sys.executable, *args], root)
+
+
+def build_game(root: Path) -> dict[str, Any]:
+    build = run_command(build_game_command(root), root)
+    return {
+        "ok": build["returncode"] == 0,
+        "build": build,
+        "exePath": relative_path(root, root / BROGUE_EXE),
+    }
+
+
+def run_game(root: Path) -> dict[str, Any]:
+    exe = root / BROGUE_EXE
+    if not exe.exists():
+        raise BadRequest("bin/brogue.exe does not exist yet. Build the game first.")
+    if not MINGW_BIN.exists():
+        raise BadRequest(f"MinGW64 runtime DLLs were not found at {MINGW_BIN}")
+
+    env = os.environ.copy()
+    env["PATH"] = f"{MINGW_BIN};{env.get('PATH', '')}"
+    process = subprocess.Popen(
+        [str(exe)],
+        cwd=root,
+        env=env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    return {
+        "ok": True,
+        "pid": process.pid,
+        "command": str(exe),
+        "exePath": relative_path(root, exe),
+    }
+
+
+def apply_rltiles_mapping(root: Path, payload: dict[str, Any], build_atlas: bool) -> dict[str, Any]:
+    payload = validate_json_object(payload, "RLTiles mapping")
+    validate_tiles_payload(payload)
+
+    mapping_path = root / RLTILES_MAPPING
+    write_json(mapping_path, payload)
+    result: dict[str, Any] = {
+        "ok": True,
+        "mappingPath": relative_path(root, mapping_path),
+    }
+
+    if build_atlas:
+        build = run_python(root, ["tools/build_rltiles_atlas.py"])
+        result["build"] = build
+        if build["returncode"] != 0:
+            result["ok"] = False
+    return result
+
+
+def apply_custom_profile(root: Path, payload: dict[str, Any], build_atlas: bool) -> dict[str, Any]:
+    payload = validate_json_object(payload, "Custom tilemap profile")
+    validate_tiles_payload(payload)
+    source = payload.get("source")
+    if not isinstance(source, dict):
+        raise BadRequest("Custom tilemap profile must include a top-level source object")
+
+    profile_path = root / APPLIED_CUSTOM_PROFILE
+    write_json(profile_path, payload)
+    result: dict[str, Any] = {
+        "ok": True,
+        "profilePath": relative_path(root, profile_path),
+    }
+
+    if build_atlas:
+        build = run_python(root, [
+            "tools/build_custom_tilemap_atlas.py",
+            "--profile",
+            str(APPLIED_CUSTOM_PROFILE),
+        ])
+        result["build"] = build
+        if build["returncode"] != 0:
+            result["ok"] = False
+    return result
+
+
+class PickerRequestHandler(SimpleHTTPRequestHandler):
+    server_version = "BrogueTilePicker/1.0"
+
+    @property
+    def root(self) -> Path:
+        return self.server.repo_root  # type: ignore[attr-defined]
+
+    def end_headers(self) -> None:
+        self.send_header("Cache-Control", "no-store")
+        super().end_headers()
+
+    def log_message(self, format: str, *args: Any) -> None:
+        if getattr(self.server, "quiet", False):  # type: ignore[attr-defined]
+            return
+        super().log_message(format, *args)
+
+    def translate_path(self, path: str) -> str:
+        parsed = urlparse(path)
+        clean_path = parsed.path
+        if clean_path == "/":
+            clean_path = "/tile_picker/index.html"
+        return str((self.root / clean_path.lstrip("/")).resolve())
+
+    def read_json_body(self) -> dict[str, Any]:
+        length = int(self.headers.get("Content-Length", "0"))
+        if length <= 0:
+            raise BadRequest("Request body is required")
+        raw = self.rfile.read(length)
+        try:
+            return json.loads(raw.decode("utf-8"))
+        except json.JSONDecodeError as exc:
+            raise BadRequest(f"Invalid JSON: {exc}") from exc
+
+    def write_api_response(self, status: int, payload: dict[str, Any]) -> None:
+        raw = json.dumps(payload, indent=2).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def do_GET(self) -> None:
+        if urlparse(self.path).path == "/api/status":
+            self.write_api_response(200, {
+                "ok": True,
+                "repoRoot": self.root.as_posix(),
+                "rltilesMapping": (self.root / RLTILES_MAPPING).exists(),
+                "customBuilder": (self.root / "tools/build_custom_tilemap_atlas.py").exists(),
+                "msys2": MSYS2_ENV.exists(),
+                "mingwGcc": (MINGW_BIN / "gcc.exe").exists(),
+                "brogueExe": (self.root / BROGUE_EXE).exists(),
+            })
+            return
+        super().do_GET()
+
+    def do_POST(self) -> None:
+        parsed = urlparse(self.path)
+        try:
+            payload = self.read_json_body()
+            build_atlas = bool(payload.pop("buildAtlas", True))
+            if parsed.path == "/api/apply-rltiles-mapping":
+                result = apply_rltiles_mapping(self.root, payload, build_atlas)
+            elif parsed.path == "/api/apply-custom-profile":
+                result = apply_custom_profile(self.root, payload, build_atlas)
+            elif parsed.path == "/api/build-game":
+                result = build_game(self.root)
+            elif parsed.path == "/api/run-game":
+                result = run_game(self.root)
+            else:
+                self.write_api_response(404, {"ok": False, "error": "Unknown endpoint"})
+                return
+        except BadRequest as exc:
+            self.write_api_response(400, {"ok": False, "error": str(exc)})
+            return
+        except Exception as exc:
+            self.write_api_response(500, {"ok": False, "error": str(exc)})
+            return
+
+        self.write_api_response(200 if result.get("ok") else 500, result)
+
+
+def run_server(host: str, port: int, root: Path) -> None:
+    handler = PickerRequestHandler
+    server = ThreadingHTTPServer((host, port), handler)
+    server.repo_root = root.resolve()  # type: ignore[attr-defined]
+    server.quiet = False  # type: ignore[attr-defined]
+    print(f"Tile picker server running at http://{host}:{port}/tile_picker/index.html")
+    print("Press Ctrl+C to stop.")
+    server.serve_forever()
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=8787)
+    parser.add_argument("--root", type=Path, default=repo_root())
+    return parser.parse_args()
+
+
+def main() -> None:
+    args = parse_args()
+    run_server(args.host, args.port, args.root)
+
+
+if __name__ == "__main__":
+    main()

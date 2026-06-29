@@ -226,6 +226,7 @@ struct brogueConsole cursesConsole = {
     curses_pauseForMilliseconds,
     curses_nextKeyOrMouseEvent,
     curses_plotChar,
+    NULL,
     curses_remap,
     modifier_held,
     NULL,

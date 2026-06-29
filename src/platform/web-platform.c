@@ -327,6 +327,7 @@ struct brogueConsole webConsole = {
     web_pauseForMilliseconds,
     web_nextKeyOrMouseEvent,
     web_plotChar,
+    NULL,
     web_remap,
     web_modifierHeld,
     web_notifyEvent,

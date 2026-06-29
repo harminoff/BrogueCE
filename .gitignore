@@ -18,3 +18,8 @@ BrogueCE-*
 *.gcov
 *.desktop
 gmon.out
+
+__pycache__/
+*.pyc
+tile_picker_server.*.log
+brogue-*.png

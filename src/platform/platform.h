@@ -61,6 +61,21 @@ struct brogueConsole {
         short backRed, short backGreen, short backBlue
     );
 
+    /*
+    Optional. Draw a character with dungeon presentation context. Platforms that
+    render graphical tiles can use terrainChar/map coordinates for sprite
+    underlays and stable terrain variants.
+    */
+    void (*plotCharWithContext)(
+        enum displayGlyph inputChar,
+        short x, short y,
+        short foreRed, short foreGreen, short foreBlue,
+        short backRed, short backGreen, short backBlue,
+        enum displayGlyph terrainChar,
+        short mapX, short mapY, short depth,
+        short fogStatus, short uiOverlay
+    );
+
     void (*remap)(const char *, const char *);
 
     /*

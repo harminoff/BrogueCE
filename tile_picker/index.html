@@ -1,0 +1,908 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Brogue/RLTiles Replacement Picker</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0a0c0f;
+      --panel: #141820;
+      --panel-2: #1b212c;
+      --line: #2b3444;
+      --text: #e8edf6;
+      --muted: #8f9aad;
+      --accent: #70d6ff;
+      --good: #8bd17c;
+      --warn: #ffd166;
+      font-family: "Segoe UI", system-ui, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    header {
+      height: 56px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 0 16px;
+      border-bottom: 1px solid var(--line);
+      background: #0d1118;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 650;
+    }
+
+    button, input, select {
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      font: inherit;
+    }
+
+    button {
+      padding: 8px 10px;
+      cursor: pointer;
+    }
+
+    button:hover { border-color: var(--accent); }
+
+    input, select {
+      padding: 8px 10px;
+      min-width: 0;
+    }
+
+    .toolbar {
+      margin-left: auto;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .button-like {
+      display: inline-flex;
+      align-items: center;
+      padding: 8px 10px;
+      cursor: pointer;
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      font: inherit;
+    }
+
+    .button-like:hover { border-color: var(--accent); }
+
+    .compact-input {
+      width: 74px;
+    }
+
+    .hidden-input {
+      display: none;
+    }
+
+    .app {
+      height: calc(100vh - 56px);
+      display: grid;
+      grid-template-columns: 390px 1fr 300px;
+      min-width: 980px;
+    }
+
+    aside, main, .detail {
+      min-height: 0;
+      border-right: 1px solid var(--line);
+      background: var(--panel);
+    }
+
+    .detail { border-right: 0; }
+
+    .pane-head {
+      height: 58px;
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 8px;
+      align-items: center;
+      padding: 10px;
+      border-bottom: 1px solid var(--line);
+      background: #10151d;
+    }
+
+    .pane-head input { width: 100%; }
+
+    .list {
+      height: calc(100% - 58px);
+      overflow: auto;
+      padding: 8px;
+    }
+
+    .brogue-row {
+      width: 100%;
+      display: grid;
+      grid-template-columns: 48px 1fr;
+      gap: 10px;
+      padding: 8px;
+      margin-bottom: 6px;
+      background: #10151d;
+      border: 1px solid transparent;
+      border-radius: 6px;
+      text-align: left;
+    }
+
+    .brogue-row.active {
+      border-color: var(--accent);
+      background: #152334;
+    }
+
+    .brogue-row.changed .glyph { color: var(--good); }
+    .brogue-row.unmapped .glyph { color: var(--warn); }
+
+    canvas {
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+    }
+
+    .brogue-thumb {
+      width: 44px;
+      height: 76px;
+      background: #050607;
+      border: 1px solid #263041;
+    }
+
+    .glyph {
+      font-size: 13px;
+      font-weight: 700;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .meta {
+      color: var(--muted);
+      font-size: 12px;
+      margin-top: 3px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    main {
+      display: grid;
+      grid-template-rows: 58px 1fr;
+    }
+
+    .rltiles-grid {
+      min-height: 0;
+      overflow: auto;
+      padding: 10px;
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+      gap: 8px;
+      align-content: start;
+    }
+
+    .tile-card {
+      min-width: 0;
+      padding: 8px;
+      background: #10151d;
+      border: 1px solid transparent;
+      border-radius: 6px;
+      text-align: center;
+    }
+
+    .tile-card:hover, .tile-card.selected {
+      border-color: var(--accent);
+      background: #172231;
+    }
+
+    .rl-thumb {
+      width: 48px;
+      height: 48px;
+      background: #050607;
+      margin: 0 auto 6px;
+      border: 1px solid #263041;
+    }
+
+    .tile-name {
+      font-size: 11px;
+      line-height: 1.2;
+      min-height: 28px;
+      overflow-wrap: anywhere;
+    }
+
+    .tile-index {
+      color: var(--muted);
+      font-size: 11px;
+      margin-top: 3px;
+    }
+
+    .detail {
+      display: grid;
+      grid-template-rows: auto 1fr;
+    }
+
+    .detail-body {
+      padding: 14px;
+      overflow: auto;
+    }
+
+    .preview-pair {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+
+    .preview-box {
+      background: #10151d;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 10px;
+      text-align: center;
+    }
+
+    .preview-box h3 {
+      margin: 0 0 8px;
+      font-size: 12px;
+      color: var(--muted);
+      font-weight: 600;
+    }
+
+    .big-brogue {
+      width: 96px;
+      height: 174px;
+      background: #050607;
+      border: 1px solid #263041;
+    }
+
+    .big-rl {
+      width: 96px;
+      height: 96px;
+      background: #050607;
+      border: 1px solid #263041;
+      margin-top: 39px;
+    }
+
+    dl {
+      display: grid;
+      grid-template-columns: 92px 1fr;
+      gap: 6px 8px;
+      margin: 0 0 14px;
+      font-size: 13px;
+    }
+
+    dt { color: var(--muted); }
+    dd { margin: 0; overflow-wrap: anywhere; }
+
+    .status-line {
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .apply-status {
+      min-width: 160px;
+      max-width: 320px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Brogue/RLTiles Replacement Picker</h1>
+    <span class="status-line" id="summary"></span>
+    <div class="toolbar">
+      <button id="exportBtn" type="button">Export Mapping JSON</button>
+      <button id="exportProfileBtn" type="button">Export Tilemap Profile</button>
+      <button id="applyRltilesBtn" type="button" disabled>Apply RLTiles</button>
+      <button id="applyCustomBtn" type="button" disabled>Apply Custom</button>
+      <button id="buildGameBtn" type="button" disabled>Build Game</button>
+      <button id="runGameBtn" type="button" disabled>Run Game</button>
+      <button id="applyBuildRunBtn" type="button" disabled>Apply + Run</button>
+      <select id="sourceMode" title="Tile source">
+        <option value="rltiles">RLTiles</option>
+        <option value="custom">Custom</option>
+      </select>
+      <label class="button-like" for="customTilemapInput">Load Tilemap</label>
+      <input class="hidden-input" id="customTilemapInput" type="file" accept="image/png,image/*">
+      <label class="button-like" for="customManifestInput">Names JSON</label>
+      <input class="hidden-input" id="customManifestInput" type="file" accept="application/json,.json">
+      <input class="compact-input" id="customTileWidth" type="number" min="1" value="32" title="Custom tile width">
+      <input class="compact-input" id="customTileHeight" type="number" min="1" value="32" title="Custom tile height">
+      <span class="status-line apply-status" id="applyStatus">Static mode</span>
+    </div>
+  </header>
+
+  <div class="app">
+    <aside>
+      <div class="pane-head">
+        <input id="brogueSearch" type="search" placeholder="Search Brogue glyphs">
+        <select id="reviewFilter" title="Review filter">
+          <option value="all">All</option>
+          <option value="changed">Changed</option>
+          <option value="unmapped">Unmapped</option>
+        </select>
+      </div>
+      <div class="list" id="brogueList"></div>
+    </aside>
+
+    <main>
+      <div class="pane-head">
+        <input id="rlSearch" type="search" placeholder="Search rltiles by name or index">
+        <span class="status-line" id="rlCount"></span>
+      </div>
+      <div class="rltiles-grid" id="rlGrid"></div>
+    </main>
+
+    <section class="detail">
+      <div class="pane-head">
+        <strong id="detailTitle">Select a Brogue glyph</strong>
+      </div>
+      <div class="detail-body">
+        <div class="preview-pair">
+          <div class="preview-box">
+            <h3>Original Brogue</h3>
+            <canvas class="big-brogue" id="bigBrogue" width="128" height="232"></canvas>
+          </div>
+          <div class="preview-box">
+            <h3>Selected RLTiles</h3>
+            <canvas class="big-rl" id="bigRl" width="32" height="32"></canvas>
+          </div>
+        </div>
+        <dl>
+          <dt>Glyph</dt><dd id="detailGlyph">-</dd>
+          <dt>Value</dt><dd id="detailValue">-</dd>
+          <dt>Atlas</dt><dd id="detailAtlas">-</dd>
+          <dt>Current</dt><dd id="detailCurrent">-</dd>
+          <dt>Selected</dt><dd id="detailSelected">-</dd>
+        </dl>
+        <button id="resetSelectedBtn" type="button">Reset Selected Glyph</button>
+      </div>
+    </section>
+  </div>
+
+  <script src="data/picker_data.js"></script>
+  <script>
+    const data = window.BROGUE_PICKER_DATA;
+    const brogueImage = new Image();
+    const rlImage = new Image();
+    brogueImage.src = "assets/brogue_original_tiles.png";
+    rlImage.src = "assets/rltiles-2d.png";
+
+    const originalMapping = {...data.currentMapping.tiles};
+    const rlSelections = {...data.currentMapping.tiles};
+    const customSelections = {};
+    const rlByName = new Map(data.rltiles.tiles.map(tile => [tile.name, tile]));
+    let sourceMode = "rltiles";
+    let customSource = null;
+    let activeGlyph = data.brogue.tiles[0]?.glyphName ?? null;
+    let filteredTiles = data.rltiles.tiles;
+
+    const brogueList = document.getElementById("brogueList");
+    const rlGrid = document.getElementById("rlGrid");
+    const brogueSearch = document.getElementById("brogueSearch");
+    const rlSearch = document.getElementById("rlSearch");
+    const reviewFilter = document.getElementById("reviewFilter");
+    const rlCount = document.getElementById("rlCount");
+    const sourceModeSelect = document.getElementById("sourceMode");
+    const customTilemapInput = document.getElementById("customTilemapInput");
+    const customManifestInput = document.getElementById("customManifestInput");
+    const customTileWidth = document.getElementById("customTileWidth");
+    const customTileHeight = document.getElementById("customTileHeight");
+    const applyRltilesBtn = document.getElementById("applyRltilesBtn");
+    const applyCustomBtn = document.getElementById("applyCustomBtn");
+    const buildGameBtn = document.getElementById("buildGameBtn");
+    const runGameBtn = document.getElementById("runGameBtn");
+    const applyBuildRunBtn = document.getElementById("applyBuildRunBtn");
+    const applyStatus = document.getElementById("applyStatus");
+    let pickerServerAvailable = false;
+    let gameBuildAvailable = false;
+
+    function drawBrogueTile(canvas, tile) {
+      const ctx = canvas.getContext("2d");
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      if (!tile || !brogueImage.complete) return;
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(
+        brogueImage,
+        tile.atlasColumn * data.brogue.atlas.tileWidth,
+        tile.atlasRow * data.brogue.atlas.tileHeight,
+        data.brogue.atlas.tileWidth,
+        data.brogue.atlas.tileHeight,
+        0,
+        0,
+        canvas.width,
+        canvas.height
+      );
+    }
+
+    function activeCatalog() {
+      if (sourceMode === "custom" && customSource) return customSource;
+      return {
+        kind: "rltiles",
+        image: rlImage,
+        atlas: data.rltiles.atlas,
+        tiles: data.rltiles.tiles,
+        lookup: rlByName
+      };
+    }
+
+    function activeSelections() {
+      return sourceMode === "custom" ? customSelections : rlSelections;
+    }
+
+    function selectedTileForGlyph(glyphName) {
+      if (sourceMode === "custom") {
+        const assignment = customSelections[glyphName];
+        if (!assignment || !customSource) return null;
+        return customSource.tiles[assignment.index] ?? null;
+      }
+
+      const selectedName = rlSelections[glyphName] || "";
+      return selectedName ? rlByName.get(selectedName) : null;
+    }
+
+    function selectedLabel(glyphName) {
+      const tile = selectedTileForGlyph(glyphName);
+      if (!tile) return "Unmapped";
+      return sourceMode === "custom" ? `${tile.name} (#${tile.index})` : `${tile.name} (#${tile.index})`;
+    }
+
+    function drawSourceTile(canvas, tile) {
+      const ctx = canvas.getContext("2d");
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      const catalog = activeCatalog();
+      if (!tile || !catalog.image.complete) return;
+      ctx.imageSmoothingEnabled = false;
+      const tileWidth = catalog.atlas.tileSize ?? catalog.atlas.tileWidth;
+      const tileHeight = catalog.atlas.tileSize ?? catalog.atlas.tileHeight;
+      ctx.drawImage(
+        catalog.image,
+        tile.column * tileWidth,
+        tile.row * tileHeight,
+        tileWidth,
+        tileHeight,
+        0,
+        0,
+        canvas.width,
+        canvas.height
+      );
+    }
+
+    function activeTile() {
+      return data.brogue.tiles.find(tile => tile.glyphName === activeGlyph);
+    }
+
+    function stateFor(tile) {
+      if (sourceMode === "custom") {
+        return customSelections[tile.glyphName] ? "changed" : "unmapped";
+      }
+
+      const selected = rlSelections[tile.glyphName] || "";
+      if (!selected || !rlByName.has(selected)) return "unmapped";
+      return selected !== originalMapping[tile.glyphName] ? "changed" : "same";
+    }
+
+    function renderBrogueList() {
+      const query = brogueSearch.value.trim().toLowerCase();
+      const filter = reviewFilter.value;
+      brogueList.replaceChildren();
+
+      for (const tile of data.brogue.tiles) {
+        const state = stateFor(tile);
+        if (filter === "changed" && state !== "changed") continue;
+        if (filter === "unmapped" && state !== "unmapped") continue;
+        const haystack = `${tile.glyphName} ${tile.glyphValue} ${tile.atlasIndex} ${selectedLabel(tile.glyphName)}`.toLowerCase();
+        if (query && !haystack.includes(query)) continue;
+
+        const row = document.createElement("button");
+        row.type = "button";
+        row.className = `brogue-row ${activeGlyph === tile.glyphName ? "active" : ""} ${state}`;
+        row.addEventListener("click", () => {
+          activeGlyph = tile.glyphName;
+          renderAll();
+        });
+
+        const canvas = document.createElement("canvas");
+        canvas.className = "brogue-thumb";
+        canvas.width = 128;
+        canvas.height = 232;
+        drawBrogueTile(canvas, tile);
+
+        const info = document.createElement("div");
+        const glyph = document.createElement("div");
+        glyph.className = "glyph";
+        glyph.textContent = tile.glyphName;
+        const meta = document.createElement("div");
+        meta.className = "meta";
+        meta.textContent = selectedLabel(tile.glyphName);
+        const atlas = document.createElement("div");
+        atlas.className = "meta";
+        atlas.textContent = `glyph ${tile.glyphValue}, atlas ${tile.atlasIndex}`;
+
+        info.append(glyph, meta, atlas);
+        row.append(canvas, info);
+        brogueList.append(row);
+      }
+    }
+
+    function renderRlGrid() {
+      const catalog = activeCatalog();
+      const selectedTile = activeGlyph ? selectedTileForGlyph(activeGlyph) : null;
+      const query = rlSearch.value.trim().toLowerCase();
+      filteredTiles = catalog.tiles.filter(tile => {
+        if (!query) return true;
+        return tile.name.toLowerCase().includes(query) || String(tile.index) === query;
+      });
+
+      rlGrid.replaceChildren();
+      rlCount.textContent = `${filteredTiles.length} / ${catalog.tiles.length}`;
+
+      const visible = filteredTiles.slice(0, 500);
+      for (const tile of visible) {
+        const card = document.createElement("button");
+        card.type = "button";
+        card.className = `tile-card ${selectedTile?.index === tile.index ? "selected" : ""}`;
+        card.title = `${tile.index}: ${tile.name}`;
+        card.addEventListener("click", () => {
+          if (!activeGlyph) return;
+          if (sourceMode === "custom") {
+            customSelections[activeGlyph] = {index: tile.index, name: tile.name};
+          } else {
+            rlSelections[activeGlyph] = tile.name;
+          }
+          renderAll();
+        });
+
+        const canvas = document.createElement("canvas");
+        canvas.className = "rl-thumb";
+        canvas.width = catalog.atlas.tileSize ?? catalog.atlas.tileWidth;
+        canvas.height = catalog.atlas.tileSize ?? catalog.atlas.tileHeight;
+        drawSourceTile(canvas, tile);
+
+        const name = document.createElement("div");
+        name.className = "tile-name";
+        name.textContent = tile.name;
+        const index = document.createElement("div");
+        index.className = "tile-index";
+        index.textContent = `#${tile.index}`;
+        card.append(canvas, name, index);
+        rlGrid.append(card);
+      }
+
+      if (filteredTiles.length > visible.length) {
+        const more = document.createElement("div");
+        more.className = "status-line";
+        more.textContent = `Showing first ${visible.length}; refine search to see more.`;
+        rlGrid.append(more);
+      }
+    }
+
+    function renderDetail() {
+      const tile = activeTile();
+      const selectedSourceTile = tile ? selectedTileForGlyph(tile.glyphName) : null;
+
+      document.getElementById("detailTitle").textContent = tile ? tile.glyphName : "Select a Brogue glyph";
+      document.getElementById("detailGlyph").textContent = tile?.glyphName ?? "-";
+      document.getElementById("detailValue").textContent = tile?.glyphValue ?? "-";
+      document.getElementById("detailAtlas").textContent = tile ? `${tile.atlasIndex} (${tile.atlasColumn}, ${tile.atlasRow})` : "-";
+      document.getElementById("detailCurrent").textContent = tile ? `${originalMapping[tile.glyphName] ?? ""}` : "-";
+      document.getElementById("detailSelected").textContent = selectedSourceTile ? `${selectedSourceTile.name} (#${selectedSourceTile.index})` : "Unmapped";
+      drawBrogueTile(document.getElementById("bigBrogue"), tile);
+      drawSourceTile(document.getElementById("bigRl"), selectedSourceTile);
+    }
+
+    function renderSummary() {
+      let changed = 0;
+      let unmapped = 0;
+      for (const tile of data.brogue.tiles) {
+        const state = stateFor(tile);
+        if (state === "changed") changed++;
+        if (state === "unmapped") unmapped++;
+      }
+      document.getElementById("summary").textContent =
+        `${data.brogue.tiles.length} Brogue glyphs, ${activeCatalog().tiles.length} source tiles, ${changed} changed, ${unmapped} unmapped`;
+    }
+
+    function renderAll() {
+      renderSummary();
+      renderBrogueList();
+      renderRlGrid();
+      renderDetail();
+    }
+
+    function exportMapping() {
+      downloadJson(rltilesMappingPayload(), "rltiles_brogue_map.generated.json");
+    }
+
+    function rltilesMappingPayload() {
+      const sortedTiles = {};
+      for (const tile of data.brogue.tiles) {
+        sortedTiles[tile.glyphName] = rlSelections[tile.glyphName] || "";
+      }
+      return {
+        _meta: {
+          source: "tile_picker",
+          notes: "Generated replacement mapping for BrogueCE displayGlyph names."
+        },
+        tiles: sortedTiles
+      };
+    }
+
+    function exportCustomProfile() {
+      const profile = customProfilePayload();
+      if (!profile) return;
+      downloadJson(profile, "brogue_tilemap_profile.generated.json");
+    }
+
+    function customProfilePayload() {
+      if (!customSource) {
+        alert("Load a custom tilemap first.");
+        return null;
+      }
+
+      const sortedTiles = {};
+      for (const tile of data.brogue.tiles) {
+        if (customSelections[tile.glyphName]) {
+          sortedTiles[tile.glyphName] = customSelections[tile.glyphName];
+        }
+      }
+
+      const output = {
+        _meta: {
+          source: "tile_picker",
+          notes: "Generated embedded custom tilemap profile for BrogueCE.",
+          unmappedCount: data.brogue.tiles.length - Object.keys(sortedTiles).length
+        },
+        source: {
+          type: "embedded_png",
+          fileName: customSource.fileName,
+          tileWidth: customSource.atlas.tileWidth,
+          tileHeight: customSource.atlas.tileHeight,
+          columns: customSource.atlas.columns,
+          dataUrl: customSource.dataUrl
+        },
+        tiles: sortedTiles
+      };
+      return output;
+    }
+
+    function downloadJson(output, filename) {
+      const blob = new Blob([JSON.stringify(output, null, 2) + "\n"], {type: "application/json"});
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = filename;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    }
+
+    function parseManifestNames(rawText) {
+      const parsed = JSON.parse(rawText);
+      if (Array.isArray(parsed)) {
+        return parsed.map((item, index) => typeof item === "string" ? item : item?.name || `tile_${String(index).padStart(4, "0")}`);
+      }
+
+      const tiles = parsed.tiles;
+      if (Array.isArray(tiles)) {
+        return tiles.map((item, index) => typeof item === "string" ? item : item?.name || `tile_${String(index).padStart(4, "0")}`);
+      }
+
+      if (tiles && typeof tiles === "object") {
+        const names = [];
+        for (const [key, value] of Object.entries(tiles)) {
+          const index = Number(key);
+          if (Number.isInteger(index) && index >= 0) {
+            names[index] = typeof value === "string" ? value : value?.name || `tile_${String(index).padStart(4, "0")}`;
+          }
+        }
+        return names;
+      }
+
+      return [];
+    }
+
+    function rebuildCustomCatalog(names = []) {
+      if (!customSource) return;
+      const tileWidth = Number(customTileWidth.value) || 32;
+      const tileHeight = Number(customTileHeight.value) || tileWidth;
+      const columns = Math.floor(customSource.image.naturalWidth / tileWidth);
+      const rows = Math.floor(customSource.image.naturalHeight / tileHeight);
+      const tiles = [];
+      for (let index = 0; index < columns * rows; index++) {
+        tiles.push({
+          index,
+          name: names[index] || `tile_${String(index).padStart(4, "0")}`,
+          column: index % columns,
+          row: Math.floor(index / columns)
+        });
+      }
+
+      customSource.atlas = {
+        tileWidth,
+        tileHeight,
+        columns
+      };
+      customSource.tiles = tiles;
+      customSource.lookup = new Map(tiles.map(tile => [tile.name, tile]));
+      sourceMode = "custom";
+      sourceModeSelect.value = "custom";
+      renderAll();
+    }
+
+    function loadCustomTilemap(file) {
+      const reader = new FileReader();
+      reader.addEventListener("load", () => {
+        const image = new Image();
+        image.addEventListener("load", () => {
+          customSource = {
+            kind: "custom",
+            fileName: file.name,
+            dataUrl: reader.result,
+            image,
+            atlas: {},
+            tiles: [],
+            lookup: new Map()
+          };
+          rebuildCustomCatalog();
+        });
+        image.src = reader.result;
+      });
+      reader.readAsDataURL(file);
+    }
+
+    async function checkPickerServer() {
+      if (!location.protocol.startsWith("http")) {
+        applyStatus.textContent = "Run serve_picker.py to apply";
+        return;
+      }
+
+      try {
+        const response = await fetch("/api/status", {cache: "no-store"});
+        const status = await response.json();
+        pickerServerAvailable = Boolean(status.ok);
+        gameBuildAvailable = Boolean(status.ok && status.msys2 && status.mingwGcc);
+      } catch (error) {
+        pickerServerAvailable = false;
+        gameBuildAvailable = false;
+      }
+
+      applyRltilesBtn.disabled = !pickerServerAvailable;
+      applyCustomBtn.disabled = !pickerServerAvailable;
+      buildGameBtn.disabled = !gameBuildAvailable;
+      runGameBtn.disabled = !pickerServerAvailable;
+      applyBuildRunBtn.disabled = !gameBuildAvailable;
+      applyStatus.textContent = pickerServerAvailable
+        ? (gameBuildAvailable ? "Server ready" : "Server ready; build tools missing")
+        : "Server offline";
+    }
+
+    function apiErrorMessage(result, fallback) {
+      return result?.error || result?.build?.output || fallback;
+    }
+
+    async function postApi(endpoint, payload, busyText, successText) {
+      if (!pickerServerAvailable) {
+        alert("Start the local picker server first: python tile_picker\\serve_picker.py");
+        return null;
+      }
+
+      applyStatus.textContent = busyText;
+      const response = await fetch(endpoint, {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify(payload)
+      });
+      const result = await response.json();
+      if (!response.ok || !result.ok) {
+        applyStatus.textContent = `${busyText.replace(/\.\.\.$/, "")} failed`;
+        alert(apiErrorMessage(result, "Operation failed."));
+        return null;
+      }
+
+      applyStatus.textContent = successText;
+      if (result.build?.output) {
+        console.log(result.build.output);
+      }
+      return result;
+    }
+
+    async function postApply(endpoint, payload) {
+      return postApi(endpoint, {...payload, buildAtlas: true}, "Applying...", "Applied and built atlas");
+    }
+
+    function applyRltilesMapping() {
+      postApply("/api/apply-rltiles-mapping", rltilesMappingPayload());
+    }
+
+    function applyCustomProfile() {
+      const profile = customProfilePayload();
+      if (profile) {
+        postApply("/api/apply-custom-profile", profile);
+      }
+    }
+
+    async function buildGame() {
+      return postApi("/api/build-game", {}, "Building game...", "Game built");
+    }
+
+    async function runGame() {
+      return postApi("/api/run-game", {}, "Launching game...", "Game launched");
+    }
+
+    async function applyBuildRun() {
+      const endpoint = sourceMode === "custom" ? "/api/apply-custom-profile" : "/api/apply-rltiles-mapping";
+      const payload = sourceMode === "custom" ? customProfilePayload() : rltilesMappingPayload();
+      if (!payload) return;
+
+      const applied = await postApply(endpoint, payload);
+      if (!applied) return;
+      const built = await buildGame();
+      if (!built) return;
+      await runGame();
+    }
+
+    document.getElementById("exportBtn").addEventListener("click", exportMapping);
+    document.getElementById("exportProfileBtn").addEventListener("click", exportCustomProfile);
+    applyRltilesBtn.addEventListener("click", applyRltilesMapping);
+    applyCustomBtn.addEventListener("click", applyCustomProfile);
+    buildGameBtn.addEventListener("click", buildGame);
+    runGameBtn.addEventListener("click", runGame);
+    applyBuildRunBtn.addEventListener("click", applyBuildRun);
+    document.getElementById("resetSelectedBtn").addEventListener("click", () => {
+      if (!activeGlyph) return;
+      if (sourceMode === "custom") {
+        delete customSelections[activeGlyph];
+      } else {
+        rlSelections[activeGlyph] = originalMapping[activeGlyph] || "";
+      }
+      renderAll();
+    });
+    brogueSearch.addEventListener("input", renderBrogueList);
+    reviewFilter.addEventListener("change", renderBrogueList);
+    rlSearch.addEventListener("input", renderRlGrid);
+    sourceModeSelect.addEventListener("change", () => {
+      sourceMode = sourceModeSelect.value;
+      if (sourceMode === "custom" && !customSource) {
+        customTilemapInput.click();
+        sourceMode = "rltiles";
+        sourceModeSelect.value = "rltiles";
+      }
+      renderAll();
+    });
+    customTilemapInput.addEventListener("change", () => {
+      const file = customTilemapInput.files?.[0];
+      if (file) loadCustomTilemap(file);
+    });
+    customManifestInput.addEventListener("change", () => {
+      const file = customManifestInput.files?.[0];
+      if (!file || !customSource) return;
+      const reader = new FileReader();
+      reader.addEventListener("load", () => rebuildCustomCatalog(parseManifestNames(String(reader.result))));
+      reader.readAsText(file);
+    });
+    customTileWidth.addEventListener("change", () => rebuildCustomCatalog());
+    customTileHeight.addEventListener("change", () => rebuildCustomCatalog());
+    brogueImage.addEventListener("load", renderAll);
+    rlImage.addEventListener("load", renderAll);
+    renderAll();
+    checkPickerServer();
+  </script>
+</body>
+</html>

@@ -1,0 +1,3335 @@
+{
+  "atlas": {
+    "width": 2048,
+    "height": 6032,
+    "tile_width": 128,
+    "tile_height": 232,
+    "columns": 16,
+    "rows": 26
+  },
+  "policy": {
+    "brogue_original_cells_allowed": false,
+    "game_tiles": "full_color_rltiles",
+    "font_tiles": "monogram_generated",
+    "terrain_variants": {
+      "floor": [
+        "floor_of_a_room",
+        "corridor",
+        "lit_corridor"
+      ],
+      "wall": [
+        "dngn_rock_wall_08",
+        "dngn_rock_wall_07",
+        "dngn_stone_wall"
+      ]
+    },
+    "terrain_variant_start": 384,
+    "cache": "zero"
+  },
+  "entries": [
+    {
+      "atlas_index": 0,
+      "role": "font",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 1,
+      "role": "font",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 2,
+      "role": "font",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 3,
+      "role": "font",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 4,
+      "role": "font",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 5,
+      "role": "font",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 6,
+      "role": "font",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 7,
+      "role": "font",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 8,
+      "role": "font",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 9,
+      "role": "font",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 10,
+      "role": "font",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 11,
+      "role": "font",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 12,
+      "role": "font",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 13,
+      "role": "font",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 14,
+      "role": "font",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 15,
+      "role": "font",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 16,
+      "role": "font",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 17,
+      "role": "font",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 18,
+      "role": "font",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 19,
+      "role": "font",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 20,
+      "role": "font",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 21,
+      "role": "font",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 22,
+      "role": "font",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 23,
+      "role": "font",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 24,
+      "role": "font",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 25,
+      "role": "font",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 26,
+      "role": "font",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 27,
+      "role": "font",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 28,
+      "role": "font",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 29,
+      "role": "font",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 30,
+      "role": "font",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 31,
+      "role": "font",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 32,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": " ",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 33,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "!",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 34,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\"",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 35,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "#",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 36,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "$",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 37,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "%",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 38,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "&",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 39,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "'",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 40,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "(",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 41,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": ")",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 42,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "*",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 43,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "+",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 44,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": ",",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 45,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "-",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 46,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": ".",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 47,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "/",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 48,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "0",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 49,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "1",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 50,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "2",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 51,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "3",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 52,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "4",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 53,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "5",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 54,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "6",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 55,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "7",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 56,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "8",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 57,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "9",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 58,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": ":",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 59,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": ";",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 60,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "<",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 61,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "=",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 62,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": ">",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 63,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "?",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 64,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "@",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 65,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "A",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 66,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "B",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 67,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "C",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 68,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "D",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 69,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "E",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 70,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "F",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 71,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "G",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 72,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "H",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 73,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "I",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 74,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "J",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 75,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "K",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 76,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "L",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 77,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "M",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 78,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "N",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 79,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "O",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 80,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "P",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 81,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "Q",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 82,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "R",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 83,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "S",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 84,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "T",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 85,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "U",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 86,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "V",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 87,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "W",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 88,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "X",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 89,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "Y",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 90,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "Z",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 91,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "[",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 92,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\\",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 93,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "]",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 94,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "^",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 95,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "_",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 96,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "`",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 97,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "a",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 98,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "b",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 99,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "c",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 100,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "d",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 101,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "e",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 102,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "f",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 103,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "g",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 104,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "h",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 105,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "i",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 106,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "j",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 107,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "k",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 108,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "l",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 109,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "m",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 110,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "n",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 111,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "o",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 112,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "p",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 113,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "q",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 114,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "r",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 115,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "s",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 116,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "t",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 117,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "u",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 118,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "v",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 119,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "w",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 120,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "x",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 121,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "y",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 122,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "z",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 123,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "{",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 124,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "|",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 125,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "}",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 126,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "~",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 127,
+      "role": "font",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 128,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00b7",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 129,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u2058",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 130,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u25c6",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 131,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u028c",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 132,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u2648",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 133,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u2625",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 134,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u266a",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 135,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u25cb",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 136,
+      "role": "font",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 137,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u25cf",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 138,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u26b2",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 139,
+      "role": "font",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 140,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u25ce",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 141,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u25c9",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 142,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u25c0",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 143,
+      "role": "font",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 144,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u2191",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 145,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u2193",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 146,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u2190",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 147,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u2192",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 148,
+      "role": "font",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 149,
+      "role": "font",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 150,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u03a9",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 151,
+      "role": "font",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 152,
+      "role": "font",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 153,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u26a1",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 154,
+      "role": "font",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 155,
+      "role": "font",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 156,
+      "role": "font",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 157,
+      "role": "font",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 158,
+      "role": "font",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 159,
+      "role": "font",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 160,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00a0",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 161,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00a1",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 162,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00a2",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 163,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00a3",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 164,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00a4",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 165,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00a5",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 166,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00a6",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 167,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00a7",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 168,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00a8",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 169,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00a9",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 170,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00aa",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 171,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00ab",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 172,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00ac",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 173,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00ad",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 174,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00ae",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 175,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00af",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 176,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00b0",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 177,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00b1",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 178,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00b2",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 179,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00b3",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 180,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00b4",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 181,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00b5",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 182,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00b6",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 183,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00b7",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 184,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00b8",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 185,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00b9",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 186,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00ba",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 187,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00bb",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 188,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00bc",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 189,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00bd",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 190,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00be",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 191,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00bf",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 192,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00c0",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 193,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00c1",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 194,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00c2",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 195,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00c3",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 196,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00c4",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 197,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00c5",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 198,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00c6",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 199,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00c7",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 200,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00c8",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 201,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00c9",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 202,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00ca",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 203,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00cb",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 204,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00cc",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 205,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00cd",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 206,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00ce",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 207,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00cf",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 208,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00d0",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 209,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00d1",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 210,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00d2",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 211,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00d3",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 212,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00d4",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 213,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00d5",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 214,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00d6",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 215,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00d7",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 216,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00d8",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 217,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00d9",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 218,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00da",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 219,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00db",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 220,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00dc",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 221,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00dd",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 222,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00de",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 223,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00df",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 224,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00e0",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 225,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00e1",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 226,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00e2",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 227,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00e3",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 228,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00e4",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 229,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00e5",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 230,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00e6",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 231,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00e7",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 232,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00e8",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 233,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00e9",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 234,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00ea",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 235,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00eb",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 236,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00ec",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 237,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00ed",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 238,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00ee",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 239,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00ef",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 240,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00f0",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 241,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00f1",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 242,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00f2",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 243,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00f3",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 244,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00f4",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 245,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00f5",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 246,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00f6",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 247,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00f7",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 248,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00f8",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 249,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00f9",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 250,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00fa",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 251,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00fb",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 252,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00fc",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 253,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00fd",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 254,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00fe",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 255,
+      "role": "font",
+      "source_type": "generated_text",
+      "text": "\u00ff",
+      "font": "C:/Programming/Repos/BrogueRLTiles/third_party/monogram/monogram-extended.ttf"
+    },
+    {
+      "atlas_index": 256,
+      "role": "game",
+      "brogue_glyph": "G_POTION",
+      "brogue_glyph_value": 130,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "sky_blue",
+      "rltiles_index": 1269,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 257,
+      "role": "game",
+      "brogue_glyph": "G_GRASS",
+      "brogue_glyph_value": 131,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "plant",
+      "rltiles_index": 172,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 258,
+      "role": "game",
+      "brogue_glyph": "G_WALL",
+      "brogue_glyph_value": 132,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "dngn_rock_wall_00",
+      "rltiles_index": 1350,
+      "fill_cell": true
+    },
+    {
+      "atlas_index": 259,
+      "role": "game",
+      "brogue_glyph": "G_DEMON",
+      "brogue_glyph_value": 133,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "pandemonium_demon",
+      "rltiles_index": 13,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 260,
+      "role": "game",
+      "brogue_glyph": "G_OPEN_DOOR",
+      "brogue_glyph_value": 134,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "dngn_open_door",
+      "rltiles_index": 1380,
+      "fill_cell": true
+    },
+    {
+      "atlas_index": 261,
+      "role": "game",
+      "brogue_glyph": "G_GOLD",
+      "brogue_glyph_value": 135,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "gold",
+      "rltiles_index": 955,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 262,
+      "role": "game",
+      "brogue_glyph": "G_CLOSED_DOOR",
+      "brogue_glyph_value": 136,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "dngn_closed_door",
+      "rltiles_index": 1367,
+      "fill_cell": true
+    },
+    {
+      "atlas_index": 263,
+      "role": "game",
+      "brogue_glyph": "G_RUBBLE",
+      "brogue_glyph_value": 137,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "boulder",
+      "rltiles_index": 1344,
+      "fill_cell": true
+    },
+    {
+      "atlas_index": 264,
+      "role": "game",
+      "brogue_glyph": "G_KEY",
+      "brogue_glyph_value": 138,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "skeleton_key",
+      "rltiles_index": 1212,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 265,
+      "role": "game",
+      "brogue_glyph": "G_BOG",
+      "brogue_glyph_value": 139,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "water",
+      "rltiles_index": 1443,
+      "fill_cell": true
+    },
+    {
+      "atlas_index": 266,
+      "role": "game",
+      "brogue_glyph": "G_CHAIN_TOP_LEFT",
+      "brogue_glyph_value": 140,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "iron_chain",
+      "rltiles_index": 1347,
+      "fill_cell": true
+    },
+    {
+      "atlas_index": 267,
+      "role": "game",
+      "brogue_glyph": "G_CHAIN_BOTTOM_RIGHT",
+      "brogue_glyph_value": 141,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "iron_chain",
+      "rltiles_index": 1347,
+      "fill_cell": true
+    },
+    {
+      "atlas_index": 268,
+      "role": "game",
+      "brogue_glyph": "G_CHAIN_TOP_RIGHT",
+      "brogue_glyph_value": 142,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "iron_chain",
+      "rltiles_index": 1347,
+      "fill_cell": true
+    },
+    {
+      "atlas_index": 269,
+      "role": "game",
+      "brogue_glyph": "G_CHAIN_BOTTOM_LEFT",
+      "brogue_glyph_value": 143,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "iron_chain",
+      "rltiles_index": 1347,
+      "fill_cell": true
+    },
+    {
+      "atlas_index": 270,
+      "role": "game",
+      "brogue_glyph": "G_CHAIN_TOP",
+      "brogue_glyph_value": 144,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "iron_chain",
+      "rltiles_index": 1347,
+      "fill_cell": true
+    },
+    {
+      "atlas_index": 271,
+      "role": "game",
+      "brogue_glyph": "G_CHAIN_BOTTOM",
+      "brogue_glyph_value": 145,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "iron_chain",
+      "rltiles_index": 1347,
+      "fill_cell": true
+    },
+    {
+      "atlas_index": 272,
+      "role": "game",
+      "brogue_glyph": "G_CHAIN_LEFT",
+      "brogue_glyph_value": 146,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "iron_chain",
+      "rltiles_index": 1347,
+      "fill_cell": true
+    },
+    {
+      "atlas_index": 273,
+      "role": "game",
+      "brogue_glyph": "G_CHAIN_RIGHT",
+      "brogue_glyph_value": 147,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "iron_chain",
+      "rltiles_index": 1347,
+      "fill_cell": true
+    },
+    {
+      "atlas_index": 274,
+      "role": "game",
+      "brogue_glyph": "G_FOOD",
+      "brogue_glyph_value": 148,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "food_ration",
+      "rltiles_index": 1265,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 275,
+      "role": "game",
+      "brogue_glyph": "G_UP_STAIRS",
+      "brogue_glyph_value": 149,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "staircase_up",
+      "rltiles_index": 1387,
+      "fill_cell": true
+    },
+    {
+      "atlas_index": 276,
+      "role": "game",
+      "brogue_glyph": "G_VENT",
+      "brogue_glyph_value": 150,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "hole",
+      "rltiles_index": 1463,
+      "fill_cell": true
+    },
+    {
+      "atlas_index": 277,
+      "role": "game",
+      "brogue_glyph": "G_DOWN_STAIRS",
+      "brogue_glyph_value": 151,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "staircase_down",
+      "rltiles_index": 1381,
+      "fill_cell": true
+    },
+    {
+      "atlas_index": 278,
+      "role": "game",
+      "brogue_glyph": "G_PLAYER",
+      "brogue_glyph_value": 152,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "human",
+      "rltiles_index": 74,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 279,
+      "role": "game",
+      "brogue_glyph": "G_BOG_MONSTER",
+      "brogue_glyph_value": 153,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "swamp_worm",
+      "rltiles_index": 320,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 280,
+      "role": "game",
+      "brogue_glyph": "G_CENTAUR",
+      "brogue_glyph_value": 154,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "plains_centaur",
+      "rltiles_index": 229,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 281,
+      "role": "game",
+      "brogue_glyph": "G_DRAGON",
+      "brogue_glyph_value": 155,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "green_dragon",
+      "rltiles_index": 108,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 282,
+      "role": "game",
+      "brogue_glyph": "G_FLAMEDANCER",
+      "brogue_glyph_value": 156,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "fire_elemental",
+      "rltiles_index": 2,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 283,
+      "role": "game",
+      "brogue_glyph": "G_GOLEM",
+      "brogue_glyph_value": 157,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "stone_golem",
+      "rltiles_index": 56,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 284,
+      "role": "game",
+      "brogue_glyph": "G_TENTACLE_HORROR",
+      "brogue_glyph_value": 158,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "tentacled_monstrosity",
+      "rltiles_index": 211,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 285,
+      "role": "game",
+      "brogue_glyph": "G_IFRIT",
+      "brogue_glyph_value": 159,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "sun_demon",
+      "rltiles_index": 29,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 286,
+      "role": "game",
+      "brogue_glyph": "G_JELLY",
+      "brogue_glyph_value": 160,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "jelly",
+      "rltiles_index": 146,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 287,
+      "role": "game",
+      "brogue_glyph": "G_KRAKEN",
+      "brogue_glyph_value": 161,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "kraken",
+      "rltiles_index": 576,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 288,
+      "role": "game",
+      "brogue_glyph": "G_LICH",
+      "brogue_glyph_value": 162,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "lich",
+      "rltiles_index": 157,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 289,
+      "role": "game",
+      "brogue_glyph": "G_NAGA",
+      "brogue_glyph_value": 163,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "naga0",
+      "rltiles_index": 162,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 290,
+      "role": "game",
+      "brogue_glyph": "G_OGRE",
+      "brogue_glyph_value": 164,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "ogre",
+      "rltiles_index": 168,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 291,
+      "role": "game",
+      "brogue_glyph": "G_PHANTOM",
+      "brogue_glyph_value": 165,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "phantom",
+      "rltiles_index": 298,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 292,
+      "role": "game",
+      "brogue_glyph": "G_REVENANT",
+      "brogue_glyph_value": 166,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "wraith",
+      "rltiles_index": 202,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 293,
+      "role": "game",
+      "brogue_glyph": "G_SALAMANDER",
+      "brogue_glyph_value": 167,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "salamander",
+      "rltiles_index": 181,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 294,
+      "role": "game",
+      "brogue_glyph": "G_TROLL",
+      "brogue_glyph_value": 168,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "troll",
+      "rltiles_index": 189,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 295,
+      "role": "game",
+      "brogue_glyph": "G_UNDERWORM",
+      "brogue_glyph_value": 169,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "worm",
+      "rltiles_index": 321,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 296,
+      "role": "game",
+      "brogue_glyph": "G_VAMPIRE",
+      "brogue_glyph_value": 170,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "vampire",
+      "rltiles_index": 194,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 297,
+      "role": "game",
+      "brogue_glyph": "G_WRAITH",
+      "brogue_glyph_value": 171,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "wraith",
+      "rltiles_index": 202,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 298,
+      "role": "game",
+      "brogue_glyph": "G_ZOMBIE",
+      "brogue_glyph_value": 172,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "human_zombie",
+      "rltiles_index": 520,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 299,
+      "role": "game",
+      "brogue_glyph": "G_ARMOR",
+      "brogue_glyph_value": 173,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "plate_mail",
+      "rltiles_index": 1153,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 300,
+      "role": "game",
+      "brogue_glyph": "G_STAFF",
+      "brogue_glyph_value": 174,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "staff00",
+      "rltiles_index": 1061,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 301,
+      "role": "game",
+      "brogue_glyph": "G_WEB",
+      "brogue_glyph_value": 175,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "web",
+      "rltiles_index": 1468,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 302,
+      "role": "game",
+      "brogue_glyph": "G_MOUND",
+      "brogue_glyph_value": 176,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "wandering_mushroom",
+      "rltiles_index": 252,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 303,
+      "role": "game",
+      "brogue_glyph": "G_BLOAT",
+      "brogue_glyph_value": 177,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "quivering_blob",
+      "rltiles_index": 336,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 304,
+      "role": "game",
+      "brogue_glyph": "G_CENTIPEDE",
+      "brogue_glyph_value": 178,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "centipede",
+      "rltiles_index": 306,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 305,
+      "role": "game",
+      "brogue_glyph": "G_DAR_BLADEMASTER",
+      "brogue_glyph_value": 179,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "warrior",
+      "rltiles_index": 636,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 306,
+      "role": "game",
+      "brogue_glyph": "G_EEL",
+      "brogue_glyph_value": 180,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "electric_eel",
+      "rltiles_index": 575,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 307,
+      "role": "game",
+      "brogue_glyph": "G_FURY",
+      "brogue_glyph_value": 181,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "orange_demon",
+      "rltiles_index": 36,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 308,
+      "role": "game",
+      "brogue_glyph": "G_GOBLIN",
+      "brogue_glyph_value": 182,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "goblin",
+      "rltiles_index": 385,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 309,
+      "role": "game",
+      "brogue_glyph": "G_IMP",
+      "brogue_glyph_value": 183,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "imp",
+      "rltiles_index": 45,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 310,
+      "role": "game",
+      "brogue_glyph": "G_JACKAL",
+      "brogue_glyph_value": 184,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "jackal",
+      "rltiles_index": 268,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 311,
+      "role": "game",
+      "brogue_glyph": "G_KOBOLD",
+      "brogue_glyph_value": 185,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "kobold",
+      "rltiles_index": 153,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 312,
+      "role": "game",
+      "brogue_glyph": "G_MONKEY",
+      "brogue_glyph_value": 186,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "monkey",
+      "rltiles_index": 510,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 313,
+      "role": "game",
+      "brogue_glyph": "G_PIXIE",
+      "brogue_glyph_value": 187,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "angel",
+      "rltiles_index": 95,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 314,
+      "role": "game",
+      "brogue_glyph": "G_RAT",
+      "brogue_glyph_value": 188,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "rat",
+      "rltiles_index": 305,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 315,
+      "role": "game",
+      "brogue_glyph": "G_SPIDER",
+      "brogue_glyph_value": 189,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "giant_spider",
+      "rltiles_index": 310,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 316,
+      "role": "game",
+      "brogue_glyph": "G_TOAD",
+      "brogue_glyph_value": 190,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "giant_frog",
+      "rltiles_index": 128,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 317,
+      "role": "game",
+      "brogue_glyph": "G_BAT",
+      "brogue_glyph_value": 191,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "bat",
+      "rltiles_index": 434,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 318,
+      "role": "game",
+      "brogue_glyph": "G_WISP",
+      "brogue_glyph_value": 192,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "insubstantial_wisp",
+      "rltiles_index": 297,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 319,
+      "role": "game",
+      "brogue_glyph": "G_PHOENIX",
+      "brogue_glyph_value": 193,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "fire_elemental",
+      "rltiles_index": 2,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 320,
+      "role": "game",
+      "brogue_glyph": "G_ALTAR",
+      "brogue_glyph_value": 194,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "misc_altar",
+      "rltiles_index": 1083,
+      "fill_cell": true
+    },
+    {
+      "atlas_index": 321,
+      "role": "game",
+      "brogue_glyph": "G_LIQUID",
+      "brogue_glyph_value": 195,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "dngn_deep_water",
+      "rltiles_index": 1376,
+      "fill_cell": true
+    },
+    {
+      "atlas_index": 322,
+      "role": "game",
+      "brogue_glyph": "G_FLOOR",
+      "brogue_glyph_value": 196,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "floor_of_a_room",
+      "rltiles_index": 1378,
+      "fill_cell": true
+    },
+    {
+      "atlas_index": 323,
+      "role": "game",
+      "brogue_glyph": "G_CHASM",
+      "brogue_glyph_value": 197,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "dark_part_of_a_room",
+      "rltiles_index": 1349,
+      "fill_cell": true
+    },
+    {
+      "atlas_index": 324,
+      "role": "game",
+      "brogue_glyph": "G_TRAP",
+      "brogue_glyph_value": 198,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "dngn_trap_mechanical",
+      "rltiles_index": 1382,
+      "fill_cell": true
+    },
+    {
+      "atlas_index": 325,
+      "role": "game",
+      "brogue_glyph": "G_FIRE",
+      "brogue_glyph_value": 199,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "fire_trap",
+      "rltiles_index": 1460,
+      "fill_cell": true
+    },
+    {
+      "atlas_index": 326,
+      "role": "game",
+      "brogue_glyph": "G_FOLIAGE",
+      "brogue_glyph_value": 200,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "tree",
+      "rltiles_index": 1433,
+      "fill_cell": true
+    },
+    {
+      "atlas_index": 327,
+      "role": "game",
+      "brogue_glyph": "G_AMULET",
+      "brogue_glyph_value": 201,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "amulet_of_yendor",
+      "rltiles_index": 1207,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 328,
+      "role": "game",
+      "brogue_glyph": "G_SCROLL",
+      "brogue_glyph_value": 202,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "parchment",
+      "rltiles_index": 1051,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 329,
+      "role": "game",
+      "brogue_glyph": "G_RING",
+      "brogue_glyph_value": 203,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "ring_green",
+      "rltiles_index": 992,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 330,
+      "role": "game",
+      "brogue_glyph": "G_WEAPON",
+      "brogue_glyph_value": 204,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "long_sword",
+      "rltiles_index": 1106,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 331,
+      "role": "game",
+      "brogue_glyph": "G_TURRET",
+      "brogue_glyph_value": 205,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "dngn_orcish_idol",
+      "rltiles_index": 1370,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 332,
+      "role": "game",
+      "brogue_glyph": "G_TOTEM",
+      "brogue_glyph_value": 206,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "dngn_orcish_idol",
+      "rltiles_index": 1370,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 333,
+      "role": "game",
+      "brogue_glyph": "G_GOOD_MAGIC",
+      "brogue_glyph_value": 207,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "zap_flash",
+      "rltiles_index": 1478,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 334,
+      "role": "game",
+      "brogue_glyph": "G_BAD_MAGIC",
+      "brogue_glyph_value": 208,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "explode_darkblue0",
+      "rltiles_index": 1547,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 335,
+      "role": "game",
+      "brogue_glyph": "G_DOORWAY",
+      "brogue_glyph_value": 209,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "dngn_stone_arch",
+      "rltiles_index": 1394,
+      "fill_cell": true
+    },
+    {
+      "atlas_index": 336,
+      "role": "game",
+      "brogue_glyph": "G_CHARM",
+      "brogue_glyph_value": 210,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "misc_orb",
+      "rltiles_index": 1071,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 337,
+      "role": "game",
+      "brogue_glyph": "G_WALL_TOP",
+      "brogue_glyph_value": 211,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "dngn_stone_wall",
+      "rltiles_index": 1366,
+      "fill_cell": true
+    },
+    {
+      "atlas_index": 338,
+      "role": "game",
+      "brogue_glyph": "G_DAR_PRIESTESS",
+      "brogue_glyph_value": 212,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "priestess",
+      "rltiles_index": 591,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 339,
+      "role": "game",
+      "brogue_glyph": "G_DAR_BATTLEMAGE",
+      "brogue_glyph_value": 213,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "deep_elf_mage",
+      "rltiles_index": 242,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 340,
+      "role": "game",
+      "brogue_glyph": "G_GOBLIN_MAGIC",
+      "brogue_glyph_value": 214,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "goblin_king",
+      "rltiles_index": 614,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 341,
+      "role": "game",
+      "brogue_glyph": "G_GOBLIN_CHIEFTAN",
+      "brogue_glyph_value": 215,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "chieftain",
+      "rltiles_index": 624,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 342,
+      "role": "game",
+      "brogue_glyph": "G_OGRE_MAGIC",
+      "brogue_glyph_value": 216,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "ogre_mage",
+      "rltiles_index": 169,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 343,
+      "role": "game",
+      "brogue_glyph": "G_GUARDIAN",
+      "brogue_glyph_value": 217,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "orb_guardian",
+      "rltiles_index": 210,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 344,
+      "role": "game",
+      "brogue_glyph": "G_WINGED_GUARDIAN",
+      "brogue_glyph_value": 218,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "angel",
+      "rltiles_index": 95,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 345,
+      "role": "game",
+      "brogue_glyph": "G_EGG",
+      "brogue_glyph_value": 219,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "egg",
+      "rltiles_index": 1247,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 346,
+      "role": "game",
+      "brogue_glyph": "G_WARDEN",
+      "brogue_glyph_value": 220,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "vault_guard",
+      "rltiles_index": 92,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 347,
+      "role": "game",
+      "brogue_glyph": "G_DEWAR",
+      "brogue_glyph_value": 221,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "misc_bottle",
+      "rltiles_index": 1072,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 348,
+      "role": "game",
+      "brogue_glyph": "G_ANCIENT_SPIRIT",
+      "brogue_glyph_value": 222,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "insubstantial_wisp",
+      "rltiles_index": 297,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 349,
+      "role": "game",
+      "brogue_glyph": "G_LEVER",
+      "brogue_glyph_value": 223,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "lock_pick",
+      "rltiles_index": 1213,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 350,
+      "role": "game",
+      "brogue_glyph": "G_LEVER_PULLED",
+      "brogue_glyph_value": 224,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "lock_pick",
+      "rltiles_index": 1213,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 351,
+      "role": "game",
+      "brogue_glyph": "G_BLOODWORT_STALK",
+      "brogue_glyph_value": 225,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "tree",
+      "rltiles_index": 1433,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 352,
+      "role": "game",
+      "brogue_glyph": "G_FLOOR_ALT",
+      "brogue_glyph_value": 226,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "floor_of_a_room",
+      "rltiles_index": 1378,
+      "fill_cell": true
+    },
+    {
+      "atlas_index": 353,
+      "role": "game",
+      "brogue_glyph": "G_UNICORN",
+      "brogue_glyph_value": 227,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "white_unicorn",
+      "rltiles_index": 411,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 354,
+      "role": "game",
+      "brogue_glyph": "G_GEM",
+      "brogue_glyph_value": 228,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "diamond",
+      "rltiles_index": 968,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 355,
+      "role": "game",
+      "brogue_glyph": "G_WAND",
+      "brogue_glyph_value": 229,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "magic_marker",
+      "rltiles_index": 1232,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 356,
+      "role": "game",
+      "brogue_glyph": "G_GRANITE",
+      "brogue_glyph_value": 230,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "dngn_stone_wall",
+      "rltiles_index": 1366,
+      "fill_cell": true
+    },
+    {
+      "atlas_index": 357,
+      "role": "game",
+      "brogue_glyph": "G_CARPET",
+      "brogue_glyph_value": 231,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "velvet",
+      "rltiles_index": 1311,
+      "fill_cell": true
+    },
+    {
+      "atlas_index": 358,
+      "role": "game",
+      "brogue_glyph": "G_CLOSED_IRON_DOOR",
+      "brogue_glyph_value": 232,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "iron_bars",
+      "rltiles_index": 1432,
+      "fill_cell": true
+    },
+    {
+      "atlas_index": 359,
+      "role": "game",
+      "brogue_glyph": "G_OPEN_IRON_DOOR",
+      "brogue_glyph_value": 233,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "open_door_h",
+      "rltiles_index": 1428,
+      "fill_cell": true
+    },
+    {
+      "atlas_index": 360,
+      "role": "game",
+      "brogue_glyph": "G_TORCH",
+      "brogue_glyph_value": 234,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "tallow_candle",
+      "rltiles_index": 1215,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 361,
+      "role": "game",
+      "brogue_glyph": "G_CRYSTAL",
+      "brogue_glyph_value": 235,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "misc_crystal",
+      "rltiles_index": 1073,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 362,
+      "role": "game",
+      "brogue_glyph": "G_PORTCULLIS",
+      "brogue_glyph_value": 236,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "iron_bars",
+      "rltiles_index": 1432,
+      "fill_cell": true
+    },
+    {
+      "atlas_index": 363,
+      "role": "game",
+      "brogue_glyph": "G_BARRICADE",
+      "brogue_glyph_value": 237,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "raised_drawbridge_h",
+      "rltiles_index": 1449,
+      "fill_cell": true
+    },
+    {
+      "atlas_index": 364,
+      "role": "game",
+      "brogue_glyph": "G_STATUE",
+      "brogue_glyph_value": 238,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "statue",
+      "rltiles_index": 1345,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 365,
+      "role": "game",
+      "brogue_glyph": "G_CRACKED_STATUE",
+      "brogue_glyph_value": 239,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "dngn_granite_statue",
+      "rltiles_index": 1373,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 366,
+      "role": "game",
+      "brogue_glyph": "G_CLOSED_CAGE",
+      "brogue_glyph_value": 240,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "iron_bars",
+      "rltiles_index": 1432,
+      "fill_cell": true
+    },
+    {
+      "atlas_index": 367,
+      "role": "game",
+      "brogue_glyph": "G_OPEN_CAGE",
+      "brogue_glyph_value": 241,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "open_door_v",
+      "rltiles_index": 1429,
+      "fill_cell": true
+    },
+    {
+      "atlas_index": 368,
+      "role": "game",
+      "brogue_glyph": "G_PEDESTAL",
+      "brogue_glyph_value": 242,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "opulent_throne",
+      "rltiles_index": 1440,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 369,
+      "role": "game",
+      "brogue_glyph": "G_CLOSED_COFFIN",
+      "brogue_glyph_value": 243,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "chest",
+      "rltiles_index": 1209,
+      "fill_cell": true
+    },
+    {
+      "atlas_index": 370,
+      "role": "game",
+      "brogue_glyph": "G_OPEN_COFFIN",
+      "brogue_glyph_value": 244,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "large_box",
+      "rltiles_index": 1208,
+      "fill_cell": true
+    },
+    {
+      "atlas_index": 371,
+      "role": "game",
+      "brogue_glyph": "G_MAGIC_GLYPH",
+      "brogue_glyph_value": 245,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "misc_rune",
+      "rltiles_index": 1082,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 372,
+      "role": "game",
+      "brogue_glyph": "G_BRIDGE",
+      "brogue_glyph_value": 246,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "dngn_metal_wall",
+      "rltiles_index": 1368,
+      "fill_cell": true
+    },
+    {
+      "atlas_index": 373,
+      "role": "game",
+      "brogue_glyph": "G_BONES",
+      "brogue_glyph_value": 247,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "bone",
+      "rltiles_index": 929,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 374,
+      "role": "game",
+      "brogue_glyph": "G_ELECTRIC_CRYSTAL",
+      "brogue_glyph_value": 248,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "crystal_ball",
+      "rltiles_index": 1221,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 375,
+      "role": "game",
+      "brogue_glyph": "G_ASHES",
+      "brogue_glyph_value": 249,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "bone_gray",
+      "rltiles_index": 990,
+      "fill_cell": true
+    },
+    {
+      "atlas_index": 376,
+      "role": "game",
+      "brogue_glyph": "G_BEDROLL",
+      "brogue_glyph_value": 250,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "piece_of_cloth",
+      "rltiles_index": 1173,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 377,
+      "role": "game",
+      "brogue_glyph": "G_BLOODWORT_POD",
+      "brogue_glyph_value": 251,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "slime_mold",
+      "rltiles_index": 1258,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 378,
+      "role": "game",
+      "brogue_glyph": "G_VINE",
+      "brogue_glyph_value": 252,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "kelp_frond",
+      "rltiles_index": 1252,
+      "fill_cell": true
+    },
+    {
+      "atlas_index": 379,
+      "role": "game",
+      "brogue_glyph": "G_NET",
+      "brogue_glyph_value": 253,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "web",
+      "rltiles_index": 1468,
+      "fill_cell": true
+    },
+    {
+      "atlas_index": 380,
+      "role": "game",
+      "brogue_glyph": "G_LICHEN",
+      "brogue_glyph_value": 254,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "lichen",
+      "rltiles_index": 456,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 381,
+      "role": "game",
+      "brogue_glyph": "G_PIPES",
+      "brogue_glyph_value": 255,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "iron_chain",
+      "rltiles_index": 1347,
+      "fill_cell": true
+    },
+    {
+      "atlas_index": 382,
+      "role": "game",
+      "brogue_glyph": "G_SAC_ALTAR",
+      "brogue_glyph_value": 256,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "dngn_altar_yredelemnul",
+      "rltiles_index": 1402,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 383,
+      "role": "game",
+      "brogue_glyph": "G_ORB_ALTAR",
+      "brogue_glyph_value": 257,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "dngn_altar_zin",
+      "rltiles_index": 1399,
+      "fill_cell": false
+    },
+    {
+      "atlas_index": 384,
+      "role": "terrain_variant",
+      "variant_group": "floor",
+      "variant_index": 0,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "floor_of_a_room",
+      "rltiles_index": 1378,
+      "fill_cell": true
+    },
+    {
+      "atlas_index": 385,
+      "role": "terrain_variant",
+      "variant_group": "floor",
+      "variant_index": 1,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "corridor",
+      "rltiles_index": 1434,
+      "fill_cell": true
+    },
+    {
+      "atlas_index": 386,
+      "role": "terrain_variant",
+      "variant_group": "floor",
+      "variant_index": 2,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "lit_corridor",
+      "rltiles_index": 1435,
+      "fill_cell": true
+    },
+    {
+      "atlas_index": 387,
+      "role": "terrain_variant",
+      "variant_group": "wall",
+      "variant_index": 0,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "dngn_rock_wall_08",
+      "rltiles_index": 1358,
+      "fill_cell": true
+    },
+    {
+      "atlas_index": 388,
+      "role": "terrain_variant",
+      "variant_group": "wall",
+      "variant_index": 1,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "dngn_rock_wall_07",
+      "rltiles_index": 1357,
+      "fill_cell": true
+    },
+    {
+      "atlas_index": 389,
+      "role": "terrain_variant",
+      "variant_group": "wall",
+      "variant_index": 2,
+      "source_type": "rltiles_2d",
+      "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
+      "rltiles_name": "dngn_stone_wall",
+      "rltiles_index": 1366,
+      "fill_cell": true
+    },
+    {
+      "atlas_index": 390,
+      "role": "unused",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 391,
+      "role": "unused",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 392,
+      "role": "unused",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 393,
+      "role": "unused",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 394,
+      "role": "unused",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 395,
+      "role": "unused",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 396,
+      "role": "unused",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 397,
+      "role": "unused",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 398,
+      "role": "unused",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 399,
+      "role": "unused",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 400,
+      "role": "unused",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 401,
+      "role": "unused",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 402,
+      "role": "unused",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 403,
+      "role": "unused",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 404,
+      "role": "unused",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 405,
+      "role": "unused",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 406,
+      "role": "unused",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 407,
+      "role": "unused",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 408,
+      "role": "unused",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 409,
+      "role": "unused",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 410,
+      "role": "unused",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 411,
+      "role": "unused",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 412,
+      "role": "unused",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 413,
+      "role": "unused",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 414,
+      "role": "unused",
+      "source_type": "generated_blank"
+    },
+    {
+      "atlas_index": 415,
+      "role": "unused",
+      "source_type": "generated_blank"
+    }
+  ]
+}

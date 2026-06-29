@@ -1,5 +1,6 @@
 #include <math.h>
 #include <stdlib.h>
+#include <string.h>
 #include <SDL_image.h>
 #include "platform.h"
 #include "tiles.h"
@@ -7,14 +8,46 @@
 #define PI  3.14159265358979323846
 
 #define PNG_WIDTH    2048   // width (px) of the source PNG
-#define PNG_HEIGHT   5568   // height (px) of the source PNG
+#define PNG_HEIGHT   6032   // height (px) of the source PNG
 #define TILE_WIDTH    128   // width (px) of a single tile in the source PNG
 #define TILE_HEIGHT   232   // height (px) of a single tile in the source PNG
-#define TILE_ROWS      24   // number of rows in the source PNG
+#define TILE_ROWS      26   // number of rows in the source PNG
 #define TILE_COLS      16   // number of columns in the source PNG
 #define TEXT_X_HEIGHT 100   // height (px) of the 'x' outline
 #define TEXT_BASELINE  46   // height (px) of the blank space below the 'x' outline
 #define MAX_TILE_SIZE  64   // maximum width or height (px) of screen tiles before we switch to linear interpolation
+
+#define G_WALL_TILE_INDEX       258
+#define G_BOG_TILE_INDEX        265
+#define G_LIQUID_TILE_INDEX     321
+#define G_FLOOR_TILE_INDEX      322
+#define G_CHASM_TILE_INDEX      323
+#define G_WALL_TOP_TILE_INDEX   337
+#define G_FLOOR_ALT_TILE_INDEX  352
+#define G_GRANITE_TILE_INDEX    356
+#define G_CARPET_TILE_INDEX     357
+#define G_BRIDGE_TILE_INDEX     372
+#define G_PLAYER_TILE_INDEX     278
+#define TERRAIN_FLOOR_FIRST     384
+#define TERRAIN_FLOOR_COUNT       3
+#define TERRAIN_WALL_FIRST      387
+#define TERRAIN_WALL_COUNT        3
+
+#define FOG_STATUS_VISIBLE        0
+#define FOG_STATUS_REMEMBERED     1
+#define FOG_STATUS_MAGIC_MAPPED   2
+#define FOG_STATUS_UNDISCOVERED   3
+
+#define WALL_EDGE_LIGHT_BLEED_PERCENT 18
+#define WALL_EDGE_VISIBLE_BLEED_PERCENT 18
+#define FOG_ALPHA_HIDDEN             242
+#define FOG_ALPHA_REMEMBERED         135
+#define FOG_ALPHA_MAGIC_MAPPED       165
+#define FOG_ALPHA_VISIBLE              0
+
+#define AMBIENT_PARTICLE_MAX          96
+#define AMBIENT_PARTICLE_SPAWN_MS     95
+#define AMBIENT_PARTICLE_TRIES         8
 
 
 // How each tile should be processed:
@@ -28,15 +61,41 @@ static const char TileProcessing[TILE_ROWS][TILE_COLS+1] = {
     "################", "################", "################", "################",
     "tttttttttttttttt", "ttttttt#tttttttt", "tttttttttttttttt", "ttttttt#tttttttt",
     "ffsfsfsffsssssss", "ssfsfsffffffffff", "fffffffffffffsff", "ffffffffffffffff",
-    "fsssfffffffffffs", "fsffffffffffffff", "ffffssssffssffff", "ffffsfffffssssff"
+    "fsssfffffffffffs", "fsffffffffffffff", "ffffssssffssffff", "ffffsfffffssssff",
+    "ssssssssssssssss", "ssssssssssssssss"
 };
 
 typedef struct ScreenTile {
     short foreRed, foreGreen, foreBlue; // foreground color (0..100)
     short backRed, backGreen, backBlue; // background color (0..100)
     short charIndex;    // index of the glyph to draw
+    short terrainCharIndex; // terrain glyph below the visible glyph, or 0 if unknown
+    short mapX, mapY;   // dungeon map coordinates for variant hashing
+    short depth;        // dungeon depth for variant hashing
+    short fogStatus;    // 0 visible, 1 remembered, 2 magic-mapped
+    short uiOverlay;    // true when a temporary UI surface is drawn over a map cell
     short needsRefresh; // true if the tile has changed since the last screen refresh, else false
 } ScreenTile;
+
+typedef struct AmbientParticle {
+    boolean active;
+    uint32_t id;
+    double x, y;
+    double vx, vy;
+    Uint32 birthMs;
+    Uint32 durationMs;
+    Uint8 red, green, blue;
+    char glyph;
+    short depth;
+} AmbientParticle;
+
+typedef struct AmbientParticleSpec {
+    char glyph;
+    Uint32 durationMinMs;
+    Uint32 durationMaxMs;
+    Uint8 colorCount;
+    Uint8 red[2], green[2], blue[2];
+} AmbientParticleSpec;
 
 static SDL_Window *Win = NULL;      // the SDL window
 static SDL_Surface *TilesPNG;       // source PNG
@@ -54,6 +113,11 @@ static boolean tileEmpty[TILE_ROWS][TILE_COLS];   // true if a tile is completel
 static int8_t tileShifts[TILE_ROWS][TILE_COLS][2][MAX_TILE_SIZE][3];
 
 static ScreenTile screenTiles[ROWS][COLS];  // buffer for the expected contents of the screen
+static AmbientParticle ambientParticles[AMBIENT_PARTICLE_MAX];
+static uint32_t ambientRandomState = 0x51A7;
+static uint32_t nextAmbientParticleId = 1;
+static Uint32 lastAmbientParticleSpawnMs = 0;
+static short ambientParticleDepth = -1;
 static int baseTileWidth = -1;      // width (px) of tiles in the smallest texture (`Textures[0]`)
 static int baseTileHeight = -1;     // height (px) of tiles in the smallest texture (`Textures[0]`)
 
@@ -62,6 +126,34 @@ int windowWidth = -1;               // the SDL window's width (in "screen units"
 int windowHeight = -1;              // the SDL window's height (in "screen units", not pixels)
 boolean fullScreen = false;         // true if the window should be full-screen, else false
 boolean softwareRendering = false;  // true if hardware acceleration is disabled (by choice or by force)
+
+
+static boolean tileIndexFillsCell(int tileIndex) {
+    switch (tileIndex) {
+        case G_WALL_TILE_INDEX:
+        case G_BOG_TILE_INDEX:
+        case G_LIQUID_TILE_INDEX:
+        case G_FLOOR_TILE_INDEX:
+        case G_CHASM_TILE_INDEX:
+        case G_WALL_TOP_TILE_INDEX:
+        case G_FLOOR_ALT_TILE_INDEX:
+        case G_GRANITE_TILE_INDEX:
+        case G_CARPET_TILE_INDEX:
+        case G_BRIDGE_TILE_INDEX:
+            return true;
+    }
+
+    return (tileIndex >= TERRAIN_FLOOR_FIRST && tileIndex < TERRAIN_FLOOR_FIRST + TERRAIN_FLOOR_COUNT)
+        || (tileIndex >= TERRAIN_WALL_FIRST && tileIndex < TERRAIN_WALL_FIRST + TERRAIN_WALL_COUNT);
+}
+
+
+static boolean tileIndexIsWall(int tileIndex) {
+    return tileIndex == G_WALL_TILE_INDEX
+        || tileIndex == G_WALL_TOP_TILE_INDEX
+        || tileIndex == G_GRANITE_TILE_INDEX
+        || (tileIndex >= TERRAIN_WALL_FIRST && tileIndex < TERRAIN_WALL_FIRST + TERRAIN_WALL_COUNT);
+}
 
 
 /// Prints the fatal error message provided by SDL then closes the app.
@@ -173,10 +265,6 @@ static double downscaleTile(SDL_Surface *surface, int tileWidth, int tileHeight,
     int fitWidth = max(1, baseTileWidth);
     int fitHeight = max(1, baseTileHeight);
 
-    // Number of sine waves that can fit in the tile (for wall tops)
-    const int numHorizWaves = max(2, min(6, round(fitWidth * .25)));
-    const int numVertWaves = max(2, min(11, round(fitHeight * .25)));
-
     // Size of the downscaled glyph
     int glyphWidth, glyphHeight;
 
@@ -282,6 +370,36 @@ static double downscaleTile(SDL_Surface *surface, int tileWidth, int tileHeight,
     for (int y = stop3; y < stop4; y++) scaledY[y] = map3 + (map4 - map3) * (y - stop3) / (stop4 - stop3);
     for (int y = stop4; y < TILE_HEIGHT; y++) scaledY[y] = -1; // not mapped (can happen with fitted tiles)
 
+    if (row >= 16) {
+        int tileIndex = row * TILE_COLS + column;
+        boolean fillsCell = tileIndexFillsCell(tileIndex);
+        int drawSize = min(tileWidth, tileHeight);
+        int destLeft = fillsCell ? 0 : (tileWidth - drawSize) / 2;
+        int destTop = fillsCell ? 0 : (tileHeight - drawSize) / 2;
+        int destWidth = fillsCell ? tileWidth : drawSize;
+        int destHeight = fillsCell ? tileHeight : drawSize;
+        int sourceTop = (TILE_HEIGHT - TILE_WIDTH) / 2;
+
+        for (int y = 0; y < tileHeight; y++) {
+            Uint32 *pixel = surface->pixels;
+            pixel += (column * tileWidth) + (row * tileHeight + y) * surface->w;
+            for (int x = 0; x < tileWidth; x++) {
+                if (x < destLeft || x >= destLeft + destWidth || y < destTop || y >= destTop + destHeight) {
+                    *pixel++ = 0;
+                    continue;
+                }
+
+                int sourceX = ((x - destLeft) * TILE_WIDTH / drawSize) % TILE_WIDTH;
+                int sourceY = sourceTop + ((y - destTop) * TILE_WIDTH / drawSize) % TILE_WIDTH;
+                Uint32 *src = TilesPNG->pixels;
+                *pixel++ = src[(column * TILE_WIDTH + sourceX) + (row * TILE_HEIGHT + sourceY) * PNG_WIDTH];
+            }
+        }
+
+        free(values);
+        return 0;
+    }
+
     // downscale source tile to accumulator
     for (int y0 = 0; y0 < TILE_HEIGHT; y0++) {
         int y1 = scaledY[y0];
@@ -302,17 +420,8 @@ static double downscaleTile(SDL_Surface *surface, int tileWidth, int tileHeight,
     }
     downscaled:
 
-    // procedural wall tops: diagonal sine waves
-    if ((row == 16 && column == 2 || row == 21 && column == 1 || row == 22 && column == 4) && !optimizing) {
-        for (int y = 0; y < tileHeight; y++) {
-            if (row != 21 && (y > tileHeight / 2 || (values[y * tileWidth] & 0xffffffffU))) break;
-            for (int x = 0; x < tileWidth; x++) {
-                double value = sin(2. * PI * ((double)x / tileWidth * numHorizWaves
-                                            + (double)y / tileHeight * numVertWaves)) / 2. + 0.5;
-                values[y * tileWidth + x] = (uint64_t)round(255 * 255 * value * value) | 0x100000000U;
-            }
-        }
-    }
+    // The stock Brogue atlas draws procedural diagonal wall tops over these
+    // cells. The rltiles atlas provides real wall art, so leave it intact.
 
     // convert accumulator to image transparency
     for (int y = 0; y < tileHeight; y++) {
@@ -591,6 +700,19 @@ void updateTile(int row, int column, short charIndex,
     short foreRed, short foreGreen, short foreBlue,
     short backRed, short backGreen, short backBlue)
 {
+    updateTileWithContext(row, column, charIndex,
+        foreRed, foreGreen, foreBlue,
+        backRed, backGreen, backBlue,
+        0, -1, -1, 0, 0, false);
+}
+
+
+void updateTileWithContext(int row, int column, short charIndex,
+    short foreRed, short foreGreen, short foreBlue,
+    short backRed, short backGreen, short backBlue,
+    short terrainCharIndex, short mapX, short mapY, short depth,
+    short fogStatus, short uiOverlay)
+{
     screenTiles[row][column] = (ScreenTile){
         .foreRed   = foreRed,
         .foreGreen = foreGreen,
@@ -599,8 +721,496 @@ void updateTile(int row, int column, short charIndex,
         .backGreen = backGreen,
         .backBlue  = backBlue,
         .charIndex = charIndex,
+        .terrainCharIndex = terrainCharIndex,
+        .mapX = mapX,
+        .mapY = mapY,
+        .depth = depth,
+        .fogStatus = fogStatus,
+        .uiOverlay = uiOverlay,
         .needsRefresh = 1
     };
+}
+
+
+static int terrainVariantIndex(int x, int y, int depth, int seed, int count) {
+    uint32_t hash = (uint32_t)(x * 19349663)
+                  ^ (uint32_t)(y * 83492791)
+                  ^ (uint32_t)(depth * 2654435761U)
+                  ^ (uint32_t)seed;
+    hash ^= hash >> 16;
+    hash *= 0x7feb352dU;
+    hash ^= hash >> 15;
+    return (int)(hash % (uint32_t)count);
+}
+
+
+static short terrainVariantCharIndex(short charIndex, int x, int y, int depth) {
+    switch (charIndex) {
+        case G_FLOOR_TILE_INDEX:
+            return TERRAIN_FLOOR_FIRST + terrainVariantIndex(x, y, depth, charIndex, TERRAIN_FLOOR_COUNT);
+
+        case G_WALL_TILE_INDEX:
+        case G_WALL_TOP_TILE_INDEX:
+        case G_GRANITE_TILE_INDEX:
+            return G_WALL_TILE_INDEX;
+
+        default:
+            return charIndex;
+    }
+}
+
+
+static boolean screenCellIsDungeonMap(int x, int y) {
+    return x >= STAT_BAR_WIDTH + 1
+        && x < STAT_BAR_WIDTH + 1 + DCOLS
+        && y >= MESSAGE_LINES
+        && y < MESSAGE_LINES + DROWS;
+}
+
+
+static short spriteUnderlayCharIndex(const ScreenTile *tile, int x, int y) {
+    short charIndex = tile->charIndex;
+    if (!screenCellIsDungeonMap(x, y) || charIndex < 256 || tileIndexFillsCell(charIndex)) {
+        return 0;
+    }
+
+    if (tile->terrainCharIndex >= 256 && tileIndexFillsCell(tile->terrainCharIndex)) {
+        int mapX = tile->mapX >= 0 ? tile->mapX : x;
+        int mapY = tile->mapY >= 0 ? tile->mapY : y;
+        return terrainVariantCharIndex(tile->terrainCharIndex, mapX, mapY, tile->depth);
+    }
+
+    return terrainVariantCharIndex(G_FLOOR_TILE_INDEX, x, y, 0);
+}
+
+
+static void setFullColorTileModMinimum(SDL_Texture *texture, short red, short green, short blue, short minimumBrightness) {
+    short brightness = max(red, max(green, blue));
+    brightness = max(brightness, minimumBrightness);
+    short mod = round(2.55 * brightness);
+    if (SDL_SetTextureColorMod(texture, mod, mod, mod) < 0) sdlfatal(__FILE__, __LINE__);
+}
+
+
+static void renderTileIndex(
+    SDL_Renderer *renderer,
+    SDL_Texture *texture,
+    short charIndex,
+    SDL_Rect dest,
+    int step
+) {
+    SDL_Rect src;
+    src.w = baseTileWidth  + (step == 1 || step == 3 ? 1 : 0);
+    src.h = baseTileHeight + (step == 2 || step == 3 ? 1 : 0);
+    src.x = src.w * (charIndex % 16);
+    src.y = src.h * (charIndex / 16);
+
+    if (SDL_RenderCopy(renderer, texture, &src, &dest) < 0) sdlfatal(__FILE__, __LINE__);
+}
+
+
+static short foggedVisualCharIndex(const ScreenTile *tile) {
+    if (tile->fogStatus != FOG_STATUS_VISIBLE
+        && tile->charIndex <= ' '
+        && tile->terrainCharIndex >= 256
+        && tileIndexFillsCell(tile->terrainCharIndex)) {
+        return tile->terrainCharIndex;
+    }
+
+    return tile->charIndex;
+}
+
+
+static boolean screenTileIsWall(const ScreenTile *tile, int x, int y) {
+    int variantX = tile->mapX >= 0 ? tile->mapX : x;
+    int variantY = tile->mapY >= 0 ? tile->mapY : y;
+    short terrainIndex = tile->terrainCharIndex >= 256
+        ? tile->terrainCharIndex
+        : foggedVisualCharIndex(tile);
+
+    if (terrainIndex < 256) {
+        return false;
+    }
+
+    return tileIndexIsWall(terrainVariantCharIndex(terrainIndex, variantX, variantY, tile->depth));
+}
+
+
+static boolean screenTileHasDungeonContext(const ScreenTile *tile) {
+    return tile->mapX >= 0 && tile->mapY >= 0;
+}
+
+
+static boolean screenTileDrawsUiOverlay(const ScreenTile *tile) {
+    return tile->uiOverlay || (tile->charIndex > ' ' && tile->charIndex < 256);
+}
+
+
+static boolean screenTileCanRevealFog(const ScreenTile *tile, int x, int y) {
+    if (!screenTileHasDungeonContext(tile)
+        || screenTileDrawsUiOverlay(tile)
+        || !screenCellIsDungeonMap(x, y)
+        || tile->fogStatus == FOG_STATUS_UNDISCOVERED
+        || screenTileIsWall(tile, x, y)) {
+        return false;
+    }
+
+    return foggedVisualCharIndex(tile) > ' ' || tile->terrainCharIndex >= 256;
+}
+
+
+static Uint8 fogAlphaForReveal(short fogStatus) {
+    switch (fogStatus) {
+        case FOG_STATUS_VISIBLE:
+            return FOG_ALPHA_VISIBLE;
+        case FOG_STATUS_REMEMBERED:
+            return FOG_ALPHA_REMEMBERED;
+        case FOG_STATUS_MAGIC_MAPPED:
+            return FOG_ALPHA_MAGIC_MAPPED;
+        default:
+            return FOG_ALPHA_HIDDEN;
+    }
+}
+
+
+static int wallEdgeBleedPercentForReveal(short fogStatus) {
+    return fogStatus == FOG_STATUS_VISIBLE
+        ? WALL_EDGE_VISIBLE_BLEED_PERCENT
+        : WALL_EDGE_LIGHT_BLEED_PERCENT;
+}
+
+
+static void clipRectTo(SDL_Rect *rect, SDL_Rect clip) {
+    int right = min(rect->x + rect->w, clip.x + clip.w);
+    int bottom = min(rect->y + rect->h, clip.y + clip.h);
+    rect->x = max(rect->x, clip.x);
+    rect->y = max(rect->y, clip.y);
+    rect->w = max(0, right - rect->x);
+    rect->h = max(0, bottom - rect->y);
+}
+
+
+static uint32_t ambientRandom(void) {
+    ambientRandomState = ambientRandomState * 1664525U + 1013904223U;
+    return ambientRandomState;
+}
+
+
+static double ambientRandomUnit(void) {
+    return (double)(ambientRandom() & 0x00FFFFFF) / (double)0x01000000;
+}
+
+
+static AmbientParticleSpec ambientSpecForDepth(short depth) {
+    AmbientParticleSpec spec;
+
+    if (depth <= 3) {
+        spec = (AmbientParticleSpec){
+            '.', 2000, 3500, 1,
+            {80, 0}, {72, 0}, {120, 0}
+        };
+    } else if (depth <= 7) {
+        spec = (AmbientParticleSpec){
+            '.', 1800, 3000, 2,
+            {51, 85}, {102, 136}, {51, 68}
+        };
+    } else if (depth <= 12) {
+        spec = (AmbientParticleSpec){
+            '*', 500, 1000, 2,
+            {255, 204}, {102, 51}, {34, 0}
+        };
+    } else if (depth <= 18) {
+        spec = (AmbientParticleSpec){
+            '\'', 2200, 3200, 1,
+            {153, 0}, {136, 0}, {102, 0}
+        };
+    } else {
+        spec = (AmbientParticleSpec){
+            '.', 1500, 3000, 2,
+            {119, 85}, {34, 17}, {204, 170}
+        };
+    }
+
+    return spec;
+}
+
+
+static void ambientVelocityForDepth(short depth, double *vx, double *vy) {
+    if (depth <= 3) {
+        *vx = (ambientRandomUnit() - 0.5) * 0.00025;
+        *vy = -0.00008 - ambientRandomUnit() * 0.00015;
+    } else if (depth <= 7) {
+        *vx = (ambientRandomUnit() - 0.5) * 0.00030;
+        *vy = (ambientRandomUnit() - 0.5) * 0.00020;
+    } else if (depth <= 12) {
+        *vx = (ambientRandomUnit() - 0.5) * 0.00030;
+        *vy = -0.00070 - ambientRandomUnit() * 0.00080;
+    } else if (depth <= 18) {
+        *vx = (ambientRandomUnit() - 0.5) * 0.00040;
+        *vy = 0.00015 + ambientRandomUnit() * 0.00020;
+    } else {
+        *vx = (ambientRandomUnit() - 0.5) * 0.00050;
+        *vy = (ambientRandomUnit() - 0.5) * 0.00040;
+    }
+}
+
+
+static void resetAmbientParticles(short depth) {
+    memset(ambientParticles, 0, sizeof(ambientParticles));
+    ambientParticleDepth = depth;
+    lastAmbientParticleSpawnMs = 0;
+}
+
+
+static boolean ambientTileCanHostParticle(const ScreenTile *tile, int x, int y) {
+    if (!screenTileCanRevealFog(tile, x, y) || tile->fogStatus != FOG_STATUS_VISIBLE) {
+        return false;
+    }
+
+    int variantX = tile->mapX >= 0 ? tile->mapX : x;
+    int variantY = tile->mapY >= 0 ? tile->mapY : y;
+    short terrainIndex = tile->terrainCharIndex >= 256
+        ? tile->terrainCharIndex
+        : foggedVisualCharIndex(tile);
+
+    terrainIndex = terrainVariantCharIndex(terrainIndex, variantX, variantY, tile->depth);
+    return terrainIndex != G_CHASM_TILE_INDEX;
+}
+
+
+static void pruneAmbientParticles(Uint32 nowMs) {
+    for (int i = 0; i < AMBIENT_PARTICLE_MAX; i++) {
+        AmbientParticle *particle = &ambientParticles[i];
+        if (particle->active && nowMs - particle->birthMs >= particle->durationMs) {
+            particle->active = false;
+        }
+    }
+}
+
+
+static boolean spawnAmbientParticle(Uint32 nowMs) {
+    int slot = -1;
+    for (int i = 0; i < AMBIENT_PARTICLE_MAX; i++) {
+        if (!ambientParticles[i].active) {
+            slot = i;
+            break;
+        }
+    }
+    if (slot < 0) {
+        return false;
+    }
+
+    for (int tries = 0; tries < AMBIENT_PARTICLE_TRIES; tries++) {
+        int x = STAT_BAR_WIDTH + 1 + (int)(ambientRandom() % DCOLS);
+        int y = MESSAGE_LINES + (int)(ambientRandom() % DROWS);
+        ScreenTile *tile = &screenTiles[y][x];
+        if (!ambientTileCanHostParticle(tile, x, y)) {
+            continue;
+        }
+
+        if (ambientParticleDepth != tile->depth) {
+            resetAmbientParticles(tile->depth);
+            slot = 0;
+        }
+
+        AmbientParticleSpec spec = ambientSpecForDepth(tile->depth);
+        int colorIndex = (int)(ambientRandom() % spec.colorCount);
+        double vx, vy;
+        ambientVelocityForDepth(tile->depth, &vx, &vy);
+
+        ambientParticles[slot] = (AmbientParticle){
+            .active = true,
+            .id = nextAmbientParticleId++,
+            .x = x + ambientRandomUnit() * 0.7 + 0.15,
+            .y = y + ambientRandomUnit() * 0.7 + 0.15,
+            .vx = vx,
+            .vy = vy,
+            .birthMs = nowMs,
+            .durationMs = spec.durationMinMs + (Uint32)(ambientRandomUnit() * (spec.durationMaxMs - spec.durationMinMs)),
+            .red = spec.red[colorIndex],
+            .green = spec.green[colorIndex],
+            .blue = spec.blue[colorIndex],
+            .glyph = spec.glyph,
+            .depth = tile->depth
+        };
+        return true;
+    }
+
+    return false;
+}
+
+
+static double ambientParticleAlpha(const AmbientParticle *particle, Uint32 nowMs) {
+    double elapsed = (double)(nowMs - particle->birthMs);
+    if (elapsed < 0 || elapsed >= particle->durationMs) {
+        return 0;
+    }
+
+    double progress = elapsed / particle->durationMs;
+    double fadeIn = min(1, elapsed / 300.0);
+    double fadeOut = 1 - max(0, (progress - 0.6) / 0.4);
+    return min(fadeIn, fadeOut) * 0.75;
+}
+
+
+static void updateAmbientParticles(Uint32 nowMs) {
+    pruneAmbientParticles(nowMs);
+    if (nowMs - lastAmbientParticleSpawnMs >= AMBIENT_PARTICLE_SPAWN_MS) {
+        if (spawnAmbientParticle(nowMs)) {
+            lastAmbientParticleSpawnMs = nowMs;
+        }
+    }
+}
+
+
+static void renderAmbientParticles(SDL_Renderer *renderer, int outputWidth, int outputHeight, Uint32 nowMs) {
+    if (!Textures[0]) {
+        return;
+    }
+
+    if (SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND) < 0) sdlfatal(__FILE__, __LINE__);
+
+    for (int i = 0; i < AMBIENT_PARTICLE_MAX; i++) {
+        AmbientParticle *particle = &ambientParticles[i];
+        if (!particle->active) {
+            continue;
+        }
+
+        double alpha = ambientParticleAlpha(particle, nowMs);
+        if (alpha <= 0) {
+            continue;
+        }
+
+        double elapsed = (double)(nowMs - particle->birthMs);
+        double tileX = particle->x + particle->vx * elapsed;
+        double tileY = particle->y + particle->vy * elapsed;
+        int cellX = (int)floor(tileX);
+        int cellY = (int)floor(tileY);
+        if (cellX < 0 || cellX >= COLS || cellY < 0 || cellY >= ROWS
+            || !ambientTileCanHostParticle(&screenTiles[cellY][cellX], cellX, cellY)) {
+            continue;
+        }
+
+        double screenX = tileX * outputWidth / COLS;
+        double screenY = tileY * outputHeight / ROWS;
+        int cellWidth = max(1, outputWidth / COLS);
+        int cellHeight = max(1, outputHeight / ROWS);
+        int size = max(5, round(min(cellWidth, cellHeight) * 0.90));
+        Uint8 red = max(particle->red, 110);
+        Uint8 green = max(particle->green, 105);
+        Uint8 blue = max(particle->blue, 130);
+
+        SDL_Rect src;
+        src.w = baseTileWidth;
+        src.h = baseTileHeight;
+        src.x = src.w * (particle->glyph % 16);
+        src.y = src.h * (particle->glyph / 16);
+
+        SDL_Rect dest;
+        dest.w = size;
+        dest.h = size;
+        dest.x = round(screenX - size * 0.18);
+        dest.y = round(screenY - size * 0.40);
+
+        int moteSize = max(2, size / 5);
+        SDL_Rect mote;
+        mote.w = moteSize;
+        mote.h = moteSize;
+        mote.x = round(screenX - moteSize / 2.0);
+        mote.y = round(screenY - moteSize / 2.0);
+        if (SDL_SetRenderDrawColor(renderer, red, green, blue, (Uint8)round(alpha * 210)) < 0) sdlfatal(__FILE__, __LINE__);
+        if (SDL_RenderFillRect(renderer, &mote) < 0) sdlfatal(__FILE__, __LINE__);
+
+        if (SDL_SetTextureColorMod(Textures[0], red, green, blue) < 0) sdlfatal(__FILE__, __LINE__);
+        if (SDL_SetTextureAlphaMod(Textures[0], (Uint8)round(alpha * 255)) < 0) sdlfatal(__FILE__, __LINE__);
+        if (SDL_RenderCopy(renderer, Textures[0], &src, &dest) < 0) sdlfatal(__FILE__, __LINE__);
+    }
+
+    if (SDL_SetTextureAlphaMod(Textures[0], 255) < 0) sdlfatal(__FILE__, __LINE__);
+    if (SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE) < 0) sdlfatal(__FILE__, __LINE__);
+}
+
+
+static void renderFogLightOverlay(SDL_Renderer *renderer, int outputWidth, int outputHeight) {
+    SDL_Texture *overlay = SDL_CreateTexture(renderer,
+        SDL_PIXELFORMAT_RGBA8888,
+        SDL_TEXTUREACCESS_TARGET,
+        outputWidth,
+        outputHeight);
+    if (!overlay) sdlfatal(__FILE__, __LINE__);
+    if (SDL_SetTextureBlendMode(overlay, SDL_BLENDMODE_BLEND) < 0) sdlfatal(__FILE__, __LINE__);
+
+    SDL_Texture *previousTarget = SDL_GetRenderTarget(renderer);
+    if (SDL_SetRenderTarget(renderer, overlay) < 0) sdlfatal(__FILE__, __LINE__);
+    if (SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE) < 0) sdlfatal(__FILE__, __LINE__);
+
+    if (SDL_SetRenderDrawColor(renderer, 0, 0, 0, 0) < 0) sdlfatal(__FILE__, __LINE__);
+    if (SDL_RenderClear(renderer) < 0) sdlfatal(__FILE__, __LINE__);
+
+    SDL_Rect mapRect;
+    mapRect.x = (STAT_BAR_WIDTH + 1) * outputWidth / COLS;
+    mapRect.y = MESSAGE_LINES * outputHeight / ROWS;
+    mapRect.w = ((STAT_BAR_WIDTH + 1 + DCOLS) * outputWidth / COLS) - mapRect.x;
+    mapRect.h = ((MESSAGE_LINES + DROWS) * outputHeight / ROWS) - mapRect.y;
+
+    for (int x = STAT_BAR_WIDTH + 1; x < STAT_BAR_WIDTH + 1 + DCOLS; x++) {
+        int tileWidth = ((x+1) * outputWidth / COLS) - (x * outputWidth / COLS);
+        if (tileWidth == 0) continue;
+
+        for (int y = MESSAGE_LINES; y < MESSAGE_LINES + DROWS; y++) {
+            int tileHeight = ((y+1) * outputHeight / ROWS) - (y * outputHeight / ROWS);
+            if (tileHeight == 0) continue;
+
+            ScreenTile *tile = &screenTiles[y][x];
+            if (!screenTileHasDungeonContext(tile) || screenTileDrawsUiOverlay(tile)) {
+                continue;
+            }
+
+            SDL_Rect tileRect;
+            tileRect.x = x * outputWidth / COLS;
+            tileRect.y = y * outputHeight / ROWS;
+            tileRect.w = tileWidth;
+            tileRect.h = tileHeight;
+            if (SDL_SetRenderDrawColor(renderer, 4, 6, 12, FOG_ALPHA_HIDDEN) < 0) sdlfatal(__FILE__, __LINE__);
+            if (SDL_RenderFillRect(renderer, &tileRect) < 0) sdlfatal(__FILE__, __LINE__);
+        }
+    }
+
+    for (int x = STAT_BAR_WIDTH + 1; x < STAT_BAR_WIDTH + 1 + DCOLS; x++) {
+        int tileWidth = ((x+1) * outputWidth / COLS) - (x * outputWidth / COLS);
+        if (tileWidth == 0) continue;
+
+        for (int y = MESSAGE_LINES; y < MESSAGE_LINES + DROWS; y++) {
+            int tileHeight = ((y+1) * outputHeight / ROWS) - (y * outputHeight / ROWS);
+            if (tileHeight == 0) continue;
+
+            ScreenTile *tile = &screenTiles[y][x];
+            if (!screenTileCanRevealFog(tile, x, y)) {
+                continue;
+            }
+
+            int bleedPercent = wallEdgeBleedPercentForReveal(tile->fogStatus);
+            int bleedX = max(1, round(tileWidth * bleedPercent / 100.0));
+            int bleedY = max(1, round(tileHeight * bleedPercent / 100.0));
+            SDL_Rect reveal;
+            reveal.x = x * outputWidth / COLS - bleedX;
+            reveal.y = y * outputHeight / ROWS - bleedY;
+            reveal.w = tileWidth + 2 * bleedX;
+            reveal.h = tileHeight + 2 * bleedY;
+            clipRectTo(&reveal, mapRect);
+            if (reveal.w <= 0 || reveal.h <= 0) {
+                continue;
+            }
+
+            if (SDL_SetRenderDrawColor(renderer, 4, 6, 12, fogAlphaForReveal(tile->fogStatus)) < 0) sdlfatal(__FILE__, __LINE__);
+            if (SDL_RenderFillRect(renderer, &reveal) < 0) sdlfatal(__FILE__, __LINE__);
+        }
+    }
+
+    if (SDL_SetRenderTarget(renderer, previousTarget) < 0) sdlfatal(__FILE__, __LINE__);
+    if (SDL_RenderCopy(renderer, overlay, NULL, NULL) < 0) sdlfatal(__FILE__, __LINE__);
+    SDL_DestroyTexture(overlay);
+    if (SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE) < 0) sdlfatal(__FILE__, __LINE__);
 }
 
 
@@ -664,11 +1274,16 @@ void updateScreen() {
                 if (tileHeight == 0) continue;
 
                 ScreenTile *tile = &screenTiles[y][x];
-                if (softwareRendering && !tile->needsRefresh) {
-                    continue; // software rendering does not use double-buffering, so the tile is still on screen
-                }
+                short visualCharIndex = foggedVisualCharIndex(tile);
+                boolean foggedBlankCell = tile->fogStatus != FOG_STATUS_VISIBLE
+                    && visualCharIndex <= ' '
+                    && tile->terrainCharIndex < 256;
 
                 if (step < 0) {
+                    if (foggedBlankCell) {
+                        continue;
+                    }
+
                     if (!softwareRendering && tile->backRed == 0 && tile->backGreen == 0 && tile->backBlue == 0) {
                         continue; // SDL_RenderClear already painted everything black
                     }
@@ -692,11 +1307,14 @@ void updateScreen() {
                         continue; // this tile uses another texture and gets painted at another step
                     }
 
-                    int tileRow    = tile->charIndex / 16;
-                    int tileColumn = tile->charIndex % 16;
+                    int variantX = tile->mapX >= 0 ? tile->mapX : x;
+                    int variantY = tile->mapY >= 0 ? tile->mapY : y;
+                    short charIndex = terrainVariantCharIndex(visualCharIndex, variantX, variantY, tile->depth);
+                    short underlayCharIndex = spriteUnderlayCharIndex(tile, x, y);
+                    int tileRow    = charIndex / 16;
+                    int tileColumn = charIndex % 16;
 
-                    if (tileEmpty[tileRow][tileColumn]
-                            && !(tileRow == 21 && tileColumn == 1)) {  // wall top (procedural)
+                    if (tileEmpty[tileRow][tileColumn] && underlayCharIndex == 0) {
                         continue; // there is nothing to draw
                     }
 
@@ -712,17 +1330,45 @@ void updateScreen() {
                     dest.x = x * outputWidth / COLS;
                     dest.y = y * outputHeight / ROWS;
 
-                    // blend the foreground
-                    if (SDL_SetTextureColorMod(Textures[step],
-                        round(2.55 * tile->foreRed),
-                        round(2.55 * tile->foreGreen),
-                        round(2.55 * tile->foreBlue)) < 0) sdlfatal(__FILE__, __LINE__);
+                    if (underlayCharIndex > 0) {
+                        int underlayRow = underlayCharIndex / 16;
+                        int underlayColumn = underlayCharIndex % 16;
+                        if (!tileEmpty[underlayRow][underlayColumn]) {
+                            setFullColorTileModMinimum(Textures[step], tile->backRed, tile->backGreen, tile->backBlue, 42);
+                            renderTileIndex(renderer, Textures[step], underlayCharIndex, dest, step);
+                        }
+                    }
+
+                    if (charIndex == G_PLAYER_TILE_INDEX) {
+                        int sourceSize = min(src.w, src.h);
+                        int playerSize = min(tileHeight, max(tileWidth, round(tileWidth * 1.9)));
+                        src.y += (src.h - sourceSize) / 2;
+                        src.w = sourceSize;
+                        src.h = sourceSize;
+                        dest.x += (tileWidth - playerSize) / 2;
+                        dest.y += (tileHeight - playerSize) / 2;
+                        dest.w = playerSize;
+                        dest.h = playerSize;
+                    }
+
+                    // Blend text with its foreground color. Full-color game tiles keep their
+                    // source hue and use the foreground only as a neutral brightness level.
+                    if (charIndex >= 256) {
+                        setFullColorTileModMinimum(Textures[step], tile->foreRed, tile->foreGreen, tile->foreBlue, 42);
+                    } else if (SDL_SetTextureColorMod(Textures[step],
+                            round(2.55 * tile->foreRed),
+                            round(2.55 * tile->foreGreen),
+                            round(2.55 * tile->foreBlue)) < 0) sdlfatal(__FILE__, __LINE__);
                     if (SDL_RenderCopy(renderer, Textures[step], &src, &dest) < 0) sdlfatal(__FILE__, __LINE__);
                 }
             }
         }
     }
 
+    Uint32 nowMs = SDL_GetTicks();
+    updateAmbientParticles(nowMs);
+    renderFogLightOverlay(renderer, outputWidth, outputHeight);
+    renderAmbientParticles(renderer, outputWidth, outputHeight, nowMs);
     SDL_RenderPresent(renderer);
 
     // the screen is now up to date

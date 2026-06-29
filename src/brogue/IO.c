@@ -852,6 +852,63 @@ void considerCautiousMode() {
 // as below.
 static screenDisplayBuffer previouslyPlottedCells;
 
+typedef struct displayCellContext {
+    enum displayGlyph terrainChar;
+    short mapX, mapY;
+    short depth;
+    short fogStatus;
+    short uiOverlay;
+} displayCellContext;
+
+enum {
+    FOG_STATUS_VISIBLE = 0,
+    FOG_STATUS_REMEMBERED = 1,
+    FOG_STATUS_MAGIC_MAPPED = 2,
+    FOG_STATUS_UNDISCOVERED = 3
+};
+
+static displayCellContext displayContexts[COLS][ROWS];
+static displayCellContext previouslyPlottedContexts[COLS][ROWS];
+
+static displayCellContext emptyDisplayContext(void) {
+    return (displayCellContext) {
+        .terrainChar = 0,
+        .mapX = -1,
+        .mapY = -1,
+        .depth = 0,
+        .fogStatus = FOG_STATUS_VISIBLE,
+        .uiOverlay = false
+    };
+}
+
+static boolean displayContextsMatch(const displayCellContext *a, const displayCellContext *b) {
+    return a->terrainChar == b->terrainChar
+        && a->mapX == b->mapX
+        && a->mapY == b->mapY
+        && a->depth == b->depth
+        && a->fogStatus == b->fogStatus
+        && a->uiOverlay == b->uiOverlay;
+}
+
+static void clearDisplayContext(windowpos loc) {
+    if (locIsInWindow(loc)) {
+        displayContexts[loc.window_x][loc.window_y] = emptyDisplayContext();
+    }
+}
+
+static void setDisplayContext(windowpos loc, enum displayGlyph terrainChar, pos mapLoc, short fogStatus) {
+    if (locIsInWindow(loc)) {
+        displayContexts[loc.window_x][loc.window_y] = (displayCellContext) {
+            .terrainChar = terrainChar,
+            .mapX = mapLoc.x,
+            .mapY = mapLoc.y,
+            .depth = rogue.depthLevel,
+            .fogStatus = fogStatus,
+            .uiOverlay = false
+        };
+    }
+}
+
 // Only cells which have changed since the previous commitDraws are actually
 // drawn.
 void commitDraws() {
@@ -859,6 +916,8 @@ void commitDraws() {
         for (int i = 0; i < COLS; i++) {
             cellDisplayBuffer *lastPlotted = &previouslyPlottedCells.cells[i][j];
             cellDisplayBuffer *curr = &displayBuffer.cells[i][j];
+            displayCellContext *lastContext = &previouslyPlottedContexts[i][j];
+            displayCellContext *currContext = &displayContexts[i][j];
             boolean needsUpdate =
                 lastPlotted->character != curr->character
                 || lastPlotted->foreColorComponents[0] != curr->foreColorComponents[0]
@@ -866,21 +925,29 @@ void commitDraws() {
                 || lastPlotted->foreColorComponents[2] != curr->foreColorComponents[2]
                 || lastPlotted->backColorComponents[0] != curr->backColorComponents[0]
                 || lastPlotted->backColorComponents[1] != curr->backColorComponents[1]
-                || lastPlotted->backColorComponents[2] != curr->backColorComponents[2];
+                || lastPlotted->backColorComponents[2] != curr->backColorComponents[2]
+                || !displayContextsMatch(lastContext, currContext);
 
             if (!needsUpdate) {
                 continue;
             }
 
-            plotChar(curr->character, i, j,
-                     curr->foreColorComponents[0],
-                     curr->foreColorComponents[1],
-                     curr->foreColorComponents[2],
-                     curr->backColorComponents[0],
-                     curr->backColorComponents[1],
-                     curr->backColorComponents[2]
+            plotCharWithContext(curr->character, i, j,
+                                curr->foreColorComponents[0],
+                                curr->foreColorComponents[1],
+                                curr->foreColorComponents[2],
+                                curr->backColorComponents[0],
+                                curr->backColorComponents[1],
+                                curr->backColorComponents[2],
+                                currContext->terrainChar,
+                                currContext->mapX,
+                                currContext->mapY,
+                                currContext->depth,
+                                currContext->fogStatus,
+                                currContext->uiOverlay
             );
             *lastPlotted = *curr;
+            *lastContext = *currContext;
         }
     }
 }
@@ -891,17 +958,25 @@ void refreshScreen() {
     for (int i = 0; i < COLS; i++) {
         for (int j = 0; j < ROWS; j++) {
             cellDisplayBuffer *curr = &displayBuffer.cells[i][j];
-            plotChar(curr->character, i, j,
-                     curr->foreColorComponents[0],
-                     curr->foreColorComponents[1],
-                     curr->foreColorComponents[2],
-                     curr->backColorComponents[0],
-                     curr->backColorComponents[1],
-                     curr->backColorComponents[2]
+            displayCellContext *currContext = &displayContexts[i][j];
+            plotCharWithContext(curr->character, i, j,
+                                curr->foreColorComponents[0],
+                                curr->foreColorComponents[1],
+                                curr->foreColorComponents[2],
+                                curr->backColorComponents[0],
+                                curr->backColorComponents[1],
+                                curr->backColorComponents[2],
+                                currContext->terrainChar,
+                                currContext->mapX,
+                                currContext->mapY,
+                                currContext->depth,
+                                currContext->fogStatus,
+                                currContext->uiOverlay
             );
             // Remember that it was previously plotted, so that
             // commitDraws still knows when it needs updates.
             previouslyPlottedCells.cells[i][j] = *curr;
+            previouslyPlottedContexts[i][j] = *currContext;
         }
     }
 }
@@ -1071,6 +1146,70 @@ static boolean glyphIsWallish(enum displayGlyph glyph) {
         default:
             return false;
     }
+}
+
+static enum displayGlyph terrainGlyphForCell(pos loc) {
+    short bestCharPriority = 10000;
+    enum displayGlyph terrainChar = tileCatalog[FLOOR].displayChar;
+    enum dungeonLayers layer, maxLayer;
+
+    if (!playerCanSeeOrSense(loc.x, loc.y)
+        && !(pmapAt(loc)->flags & (ITEM_DETECTED | HAS_PLAYER))
+        && (pmapAt(loc)->flags & (DISCOVERED | MAGIC_MAPPED))
+        && (pmapAt(loc)->flags & STABLE_MEMORY)) {
+        terrainChar = pmapAt(loc)->rememberedAppearance.character;
+    } else {
+        if (!(pmapAt(loc)->flags & DISCOVERED) && !rogue.playbackOmniscience) {
+            if (pmapAt(loc)->flags & MAGIC_MAPPED) {
+                maxLayer = LIQUID + 1;
+            } else {
+                return ' ';
+            }
+        } else {
+            maxLayer = NUMBER_TERRAIN_LAYERS;
+        }
+
+        for (layer = 0; layer < maxLayer; layer++) {
+            if (pmapAt(loc)->layers[layer] && layer != GAS) {
+                enum tileType tile = pmapAt(loc)->layers[layer];
+                if (rogue.playbackOmniscience && (tileCatalog[tile].mechFlags & TM_IS_SECRET)) {
+                    tile = dungeonFeatureCatalog[tileCatalog[tile].discoverType].tile;
+                }
+
+                if (tileCatalog[tile].drawPriority < bestCharPriority
+                    && tileCatalog[tile].displayChar) {
+
+                    terrainChar = tileCatalog[tile].displayChar;
+                    bestCharPriority = tileCatalog[tile].drawPriority;
+                }
+            }
+        }
+    }
+
+    if ((terrainChar == G_WALL || terrainChar == G_GRANITE) && coordinatesAreInMap(loc.x, loc.y+1)
+        && glyphIsWallish(displayBuffer.cells[mapToWindowX(loc.x)][mapToWindowY(loc.y+1)].character)) {
+        terrainChar = G_WALL_TOP;
+    }
+
+    return terrainChar;
+}
+
+static short fogStatusForCell(pos loc) {
+    if (rogue.playbackOmniscience
+        || playerCanSeeOrSense(loc.x, loc.y)
+        || (pmapAt(loc)->flags & (HAS_PLAYER | ITEM_DETECTED))) {
+        return FOG_STATUS_VISIBLE;
+    }
+
+    if ((pmapAt(loc)->flags & MAGIC_MAPPED) && !(pmapAt(loc)->flags & DISCOVERED)) {
+        return FOG_STATUS_MAGIC_MAPPED;
+    }
+
+    if (pmapAt(loc)->flags & (DISCOVERED | MAGIC_MAPPED)) {
+        return FOG_STATUS_REMEMBERED;
+    }
+
+    return FOG_STATUS_UNDISCOVERED;
 }
 
 static enum monsterTypes randomAnimateMonster() {
@@ -1503,11 +1642,16 @@ void getCellAppearance(pos loc, enum displayGlyph *returnChar, color *returnFore
 
 void refreshDungeonCell(pos loc) {
     enum displayGlyph cellChar;
+    enum displayGlyph terrainChar;
+    windowpos windowLoc;
     color foreColor, backColor;
     brogueAssert(isPosInMap(loc));
 
+    terrainChar = terrainGlyphForCell(loc);
     getCellAppearance(loc, &cellChar, &foreColor, &backColor);
-    plotCharWithColor(cellChar, mapToWindow(loc), &foreColor, &backColor);
+    windowLoc = mapToWindow(loc);
+    plotCharWithColor(cellChar, windowLoc, &foreColor, &backColor);
+    setDisplayContext(windowLoc, terrainChar, loc, fogStatusForCell(loc));
 }
 
 void applyColorMultiplier(color *baseColor, const color *multiplierColor) {
@@ -1801,6 +1945,14 @@ void plotCharWithColor(enum displayGlyph inputChar, windowpos loc, const color *
     target->backColorComponents[0] = backRed;
     target->backColorComponents[1] = backGreen;
     target->backColorComponents[2] = backBlue;
+    if (loc.window_x < STAT_BAR_WIDTH + 1
+        || loc.window_x >= STAT_BAR_WIDTH + 1 + DCOLS
+        || loc.window_y < MESSAGE_LINES
+        || loc.window_y >= MESSAGE_LINES + DROWS) {
+        clearDisplayContext(loc);
+    } else if (displayContexts[loc.window_x][loc.window_y].mapX >= 0) {
+        displayContexts[loc.window_x][loc.window_y].uiOverlay = true;
+    }
 
     restoreRNG;
 }
@@ -1960,10 +2112,13 @@ color colorFromComponents(const char rgb[3]) {
 }
 
 SavedDisplayBuffer saveDisplayBuffer(void) {
-    return (SavedDisplayBuffer) { .savedScreen = displayBuffer };
+    SavedDisplayBuffer savedBuf = { .savedScreen = displayBuffer };
+    memcpy(savedBuf.savedContexts, displayContexts, sizeof(displayContexts));
+    return savedBuf;
 }
 void restoreDisplayBuffer(const SavedDisplayBuffer *savedBuf) {
     displayBuffer = savedBuf->savedScreen;
+    memcpy(displayContexts, savedBuf->savedContexts, sizeof(displayContexts));
 }
 
 // draws overBuf over the current display with per-cell pseudotransparency as specified in overBuf.

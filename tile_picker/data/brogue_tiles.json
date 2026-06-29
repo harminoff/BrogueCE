@@ -1,0 +1,1162 @@
+{
+  "atlas": {
+    "path": "../assets/brogue_original_tiles.png",
+    "columns": 16,
+    "tileWidth": 128,
+    "tileHeight": 232
+  },
+  "tiles": [
+    {
+      "glyphName": "G_POTION",
+      "glyphValue": 130,
+      "atlasIndex": 256,
+      "atlasColumn": 0,
+      "atlasRow": 16,
+      "currentRltilesName": "sky_blue",
+      "currentRltilesIndex": 1269
+    },
+    {
+      "glyphName": "G_GRASS",
+      "glyphValue": 131,
+      "atlasIndex": 257,
+      "atlasColumn": 1,
+      "atlasRow": 16,
+      "currentRltilesName": "plant",
+      "currentRltilesIndex": 172
+    },
+    {
+      "glyphName": "G_WALL",
+      "glyphValue": 132,
+      "atlasIndex": 258,
+      "atlasColumn": 2,
+      "atlasRow": 16,
+      "currentRltilesName": "dngn_rock_wall_00",
+      "currentRltilesIndex": 1350
+    },
+    {
+      "glyphName": "G_DEMON",
+      "glyphValue": 133,
+      "atlasIndex": 259,
+      "atlasColumn": 3,
+      "atlasRow": 16,
+      "currentRltilesName": "pandemonium_demon",
+      "currentRltilesIndex": 13
+    },
+    {
+      "glyphName": "G_OPEN_DOOR",
+      "glyphValue": 134,
+      "atlasIndex": 260,
+      "atlasColumn": 4,
+      "atlasRow": 16,
+      "currentRltilesName": "dngn_open_door",
+      "currentRltilesIndex": 1380
+    },
+    {
+      "glyphName": "G_GOLD",
+      "glyphValue": 135,
+      "atlasIndex": 261,
+      "atlasColumn": 5,
+      "atlasRow": 16,
+      "currentRltilesName": "gold",
+      "currentRltilesIndex": 955
+    },
+    {
+      "glyphName": "G_CLOSED_DOOR",
+      "glyphValue": 136,
+      "atlasIndex": 262,
+      "atlasColumn": 6,
+      "atlasRow": 16,
+      "currentRltilesName": "dngn_closed_door",
+      "currentRltilesIndex": 1367
+    },
+    {
+      "glyphName": "G_RUBBLE",
+      "glyphValue": 137,
+      "atlasIndex": 263,
+      "atlasColumn": 7,
+      "atlasRow": 16,
+      "currentRltilesName": "boulder",
+      "currentRltilesIndex": 1344
+    },
+    {
+      "glyphName": "G_KEY",
+      "glyphValue": 138,
+      "atlasIndex": 264,
+      "atlasColumn": 8,
+      "atlasRow": 16,
+      "currentRltilesName": "skeleton_key",
+      "currentRltilesIndex": 1212
+    },
+    {
+      "glyphName": "G_BOG",
+      "glyphValue": 139,
+      "atlasIndex": 265,
+      "atlasColumn": 9,
+      "atlasRow": 16,
+      "currentRltilesName": "water",
+      "currentRltilesIndex": 1443
+    },
+    {
+      "glyphName": "G_CHAIN_TOP_LEFT",
+      "glyphValue": 140,
+      "atlasIndex": 266,
+      "atlasColumn": 10,
+      "atlasRow": 16,
+      "currentRltilesName": "iron_chain",
+      "currentRltilesIndex": 1347
+    },
+    {
+      "glyphName": "G_CHAIN_BOTTOM_RIGHT",
+      "glyphValue": 141,
+      "atlasIndex": 267,
+      "atlasColumn": 11,
+      "atlasRow": 16,
+      "currentRltilesName": "iron_chain",
+      "currentRltilesIndex": 1347
+    },
+    {
+      "glyphName": "G_CHAIN_TOP_RIGHT",
+      "glyphValue": 142,
+      "atlasIndex": 268,
+      "atlasColumn": 12,
+      "atlasRow": 16,
+      "currentRltilesName": "iron_chain",
+      "currentRltilesIndex": 1347
+    },
+    {
+      "glyphName": "G_CHAIN_BOTTOM_LEFT",
+      "glyphValue": 143,
+      "atlasIndex": 269,
+      "atlasColumn": 13,
+      "atlasRow": 16,
+      "currentRltilesName": "iron_chain",
+      "currentRltilesIndex": 1347
+    },
+    {
+      "glyphName": "G_CHAIN_TOP",
+      "glyphValue": 144,
+      "atlasIndex": 270,
+      "atlasColumn": 14,
+      "atlasRow": 16,
+      "currentRltilesName": "iron_chain",
+      "currentRltilesIndex": 1347
+    },
+    {
+      "glyphName": "G_CHAIN_BOTTOM",
+      "glyphValue": 145,
+      "atlasIndex": 271,
+      "atlasColumn": 15,
+      "atlasRow": 16,
+      "currentRltilesName": "iron_chain",
+      "currentRltilesIndex": 1347
+    },
+    {
+      "glyphName": "G_CHAIN_LEFT",
+      "glyphValue": 146,
+      "atlasIndex": 272,
+      "atlasColumn": 0,
+      "atlasRow": 17,
+      "currentRltilesName": "iron_chain",
+      "currentRltilesIndex": 1347
+    },
+    {
+      "glyphName": "G_CHAIN_RIGHT",
+      "glyphValue": 147,
+      "atlasIndex": 273,
+      "atlasColumn": 1,
+      "atlasRow": 17,
+      "currentRltilesName": "iron_chain",
+      "currentRltilesIndex": 1347
+    },
+    {
+      "glyphName": "G_FOOD",
+      "glyphValue": 148,
+      "atlasIndex": 274,
+      "atlasColumn": 2,
+      "atlasRow": 17,
+      "currentRltilesName": "food_ration",
+      "currentRltilesIndex": 1265
+    },
+    {
+      "glyphName": "G_UP_STAIRS",
+      "glyphValue": 149,
+      "atlasIndex": 275,
+      "atlasColumn": 3,
+      "atlasRow": 17,
+      "currentRltilesName": "staircase_up",
+      "currentRltilesIndex": 1387
+    },
+    {
+      "glyphName": "G_VENT",
+      "glyphValue": 150,
+      "atlasIndex": 276,
+      "atlasColumn": 4,
+      "atlasRow": 17,
+      "currentRltilesName": "hole",
+      "currentRltilesIndex": 1463
+    },
+    {
+      "glyphName": "G_DOWN_STAIRS",
+      "glyphValue": 151,
+      "atlasIndex": 277,
+      "atlasColumn": 5,
+      "atlasRow": 17,
+      "currentRltilesName": "staircase_down",
+      "currentRltilesIndex": 1381
+    },
+    {
+      "glyphName": "G_PLAYER",
+      "glyphValue": 152,
+      "atlasIndex": 278,
+      "atlasColumn": 6,
+      "atlasRow": 17,
+      "currentRltilesName": "human",
+      "currentRltilesIndex": 74
+    },
+    {
+      "glyphName": "G_BOG_MONSTER",
+      "glyphValue": 153,
+      "atlasIndex": 279,
+      "atlasColumn": 7,
+      "atlasRow": 17,
+      "currentRltilesName": "swamp_worm",
+      "currentRltilesIndex": 320
+    },
+    {
+      "glyphName": "G_CENTAUR",
+      "glyphValue": 154,
+      "atlasIndex": 280,
+      "atlasColumn": 8,
+      "atlasRow": 17,
+      "currentRltilesName": "plains_centaur",
+      "currentRltilesIndex": 229
+    },
+    {
+      "glyphName": "G_DRAGON",
+      "glyphValue": 155,
+      "atlasIndex": 281,
+      "atlasColumn": 9,
+      "atlasRow": 17,
+      "currentRltilesName": "green_dragon",
+      "currentRltilesIndex": 108
+    },
+    {
+      "glyphName": "G_FLAMEDANCER",
+      "glyphValue": 156,
+      "atlasIndex": 282,
+      "atlasColumn": 10,
+      "atlasRow": 17,
+      "currentRltilesName": "fire_elemental",
+      "currentRltilesIndex": 2
+    },
+    {
+      "glyphName": "G_GOLEM",
+      "glyphValue": 157,
+      "atlasIndex": 283,
+      "atlasColumn": 11,
+      "atlasRow": 17,
+      "currentRltilesName": "stone_golem",
+      "currentRltilesIndex": 56
+    },
+    {
+      "glyphName": "G_TENTACLE_HORROR",
+      "glyphValue": 158,
+      "atlasIndex": 284,
+      "atlasColumn": 12,
+      "atlasRow": 17,
+      "currentRltilesName": "tentacled_monstrosity",
+      "currentRltilesIndex": 211
+    },
+    {
+      "glyphName": "G_IFRIT",
+      "glyphValue": 159,
+      "atlasIndex": 285,
+      "atlasColumn": 13,
+      "atlasRow": 17,
+      "currentRltilesName": "sun_demon",
+      "currentRltilesIndex": 29
+    },
+    {
+      "glyphName": "G_JELLY",
+      "glyphValue": 160,
+      "atlasIndex": 286,
+      "atlasColumn": 14,
+      "atlasRow": 17,
+      "currentRltilesName": "jelly",
+      "currentRltilesIndex": 146
+    },
+    {
+      "glyphName": "G_KRAKEN",
+      "glyphValue": 161,
+      "atlasIndex": 287,
+      "atlasColumn": 15,
+      "atlasRow": 17,
+      "currentRltilesName": "kraken",
+      "currentRltilesIndex": 576
+    },
+    {
+      "glyphName": "G_LICH",
+      "glyphValue": 162,
+      "atlasIndex": 288,
+      "atlasColumn": 0,
+      "atlasRow": 18,
+      "currentRltilesName": "lich",
+      "currentRltilesIndex": 157
+    },
+    {
+      "glyphName": "G_NAGA",
+      "glyphValue": 163,
+      "atlasIndex": 289,
+      "atlasColumn": 1,
+      "atlasRow": 18,
+      "currentRltilesName": "naga0",
+      "currentRltilesIndex": 162
+    },
+    {
+      "glyphName": "G_OGRE",
+      "glyphValue": 164,
+      "atlasIndex": 290,
+      "atlasColumn": 2,
+      "atlasRow": 18,
+      "currentRltilesName": "ogre",
+      "currentRltilesIndex": 168
+    },
+    {
+      "glyphName": "G_PHANTOM",
+      "glyphValue": 165,
+      "atlasIndex": 291,
+      "atlasColumn": 3,
+      "atlasRow": 18,
+      "currentRltilesName": "phantom",
+      "currentRltilesIndex": 298
+    },
+    {
+      "glyphName": "G_REVENANT",
+      "glyphValue": 166,
+      "atlasIndex": 292,
+      "atlasColumn": 4,
+      "atlasRow": 18,
+      "currentRltilesName": "wraith",
+      "currentRltilesIndex": 202
+    },
+    {
+      "glyphName": "G_SALAMANDER",
+      "glyphValue": 167,
+      "atlasIndex": 293,
+      "atlasColumn": 5,
+      "atlasRow": 18,
+      "currentRltilesName": "salamander",
+      "currentRltilesIndex": 181
+    },
+    {
+      "glyphName": "G_TROLL",
+      "glyphValue": 168,
+      "atlasIndex": 294,
+      "atlasColumn": 6,
+      "atlasRow": 18,
+      "currentRltilesName": "troll",
+      "currentRltilesIndex": 189
+    },
+    {
+      "glyphName": "G_UNDERWORM",
+      "glyphValue": 169,
+      "atlasIndex": 295,
+      "atlasColumn": 7,
+      "atlasRow": 18,
+      "currentRltilesName": "worm",
+      "currentRltilesIndex": 321
+    },
+    {
+      "glyphName": "G_VAMPIRE",
+      "glyphValue": 170,
+      "atlasIndex": 296,
+      "atlasColumn": 8,
+      "atlasRow": 18,
+      "currentRltilesName": "vampire",
+      "currentRltilesIndex": 194
+    },
+    {
+      "glyphName": "G_WRAITH",
+      "glyphValue": 171,
+      "atlasIndex": 297,
+      "atlasColumn": 9,
+      "atlasRow": 18,
+      "currentRltilesName": "wraith",
+      "currentRltilesIndex": 202
+    },
+    {
+      "glyphName": "G_ZOMBIE",
+      "glyphValue": 172,
+      "atlasIndex": 298,
+      "atlasColumn": 10,
+      "atlasRow": 18,
+      "currentRltilesName": "human_zombie",
+      "currentRltilesIndex": 520
+    },
+    {
+      "glyphName": "G_ARMOR",
+      "glyphValue": 173,
+      "atlasIndex": 299,
+      "atlasColumn": 11,
+      "atlasRow": 18,
+      "currentRltilesName": "plate_mail",
+      "currentRltilesIndex": 1153
+    },
+    {
+      "glyphName": "G_STAFF",
+      "glyphValue": 174,
+      "atlasIndex": 300,
+      "atlasColumn": 12,
+      "atlasRow": 18,
+      "currentRltilesName": "staff00",
+      "currentRltilesIndex": 1061
+    },
+    {
+      "glyphName": "G_WEB",
+      "glyphValue": 175,
+      "atlasIndex": 301,
+      "atlasColumn": 13,
+      "atlasRow": 18,
+      "currentRltilesName": "web",
+      "currentRltilesIndex": 1468
+    },
+    {
+      "glyphName": "G_MOUND",
+      "glyphValue": 176,
+      "atlasIndex": 302,
+      "atlasColumn": 14,
+      "atlasRow": 18,
+      "currentRltilesName": "wandering_mushroom",
+      "currentRltilesIndex": 252
+    },
+    {
+      "glyphName": "G_BLOAT",
+      "glyphValue": 177,
+      "atlasIndex": 303,
+      "atlasColumn": 15,
+      "atlasRow": 18,
+      "currentRltilesName": "quivering_blob",
+      "currentRltilesIndex": 336
+    },
+    {
+      "glyphName": "G_CENTIPEDE",
+      "glyphValue": 178,
+      "atlasIndex": 304,
+      "atlasColumn": 0,
+      "atlasRow": 19,
+      "currentRltilesName": "centipede",
+      "currentRltilesIndex": 306
+    },
+    {
+      "glyphName": "G_DAR_BLADEMASTER",
+      "glyphValue": 179,
+      "atlasIndex": 305,
+      "atlasColumn": 1,
+      "atlasRow": 19,
+      "currentRltilesName": "warrior",
+      "currentRltilesIndex": 636
+    },
+    {
+      "glyphName": "G_EEL",
+      "glyphValue": 180,
+      "atlasIndex": 306,
+      "atlasColumn": 2,
+      "atlasRow": 19,
+      "currentRltilesName": "electric_eel",
+      "currentRltilesIndex": 575
+    },
+    {
+      "glyphName": "G_FURY",
+      "glyphValue": 181,
+      "atlasIndex": 307,
+      "atlasColumn": 3,
+      "atlasRow": 19,
+      "currentRltilesName": "orange_demon",
+      "currentRltilesIndex": 36
+    },
+    {
+      "glyphName": "G_GOBLIN",
+      "glyphValue": 182,
+      "atlasIndex": 308,
+      "atlasColumn": 4,
+      "atlasRow": 19,
+      "currentRltilesName": "goblin",
+      "currentRltilesIndex": 385
+    },
+    {
+      "glyphName": "G_IMP",
+      "glyphValue": 183,
+      "atlasIndex": 309,
+      "atlasColumn": 5,
+      "atlasRow": 19,
+      "currentRltilesName": "imp",
+      "currentRltilesIndex": 45
+    },
+    {
+      "glyphName": "G_JACKAL",
+      "glyphValue": 184,
+      "atlasIndex": 310,
+      "atlasColumn": 6,
+      "atlasRow": 19,
+      "currentRltilesName": "jackal",
+      "currentRltilesIndex": 268
+    },
+    {
+      "glyphName": "G_KOBOLD",
+      "glyphValue": 185,
+      "atlasIndex": 311,
+      "atlasColumn": 7,
+      "atlasRow": 19,
+      "currentRltilesName": "kobold",
+      "currentRltilesIndex": 153
+    },
+    {
+      "glyphName": "G_MONKEY",
+      "glyphValue": 186,
+      "atlasIndex": 312,
+      "atlasColumn": 8,
+      "atlasRow": 19,
+      "currentRltilesName": "monkey",
+      "currentRltilesIndex": 510
+    },
+    {
+      "glyphName": "G_PIXIE",
+      "glyphValue": 187,
+      "atlasIndex": 313,
+      "atlasColumn": 9,
+      "atlasRow": 19,
+      "currentRltilesName": "angel",
+      "currentRltilesIndex": 95
+    },
+    {
+      "glyphName": "G_RAT",
+      "glyphValue": 188,
+      "atlasIndex": 314,
+      "atlasColumn": 10,
+      "atlasRow": 19,
+      "currentRltilesName": "rat",
+      "currentRltilesIndex": 305
+    },
+    {
+      "glyphName": "G_SPIDER",
+      "glyphValue": 189,
+      "atlasIndex": 315,
+      "atlasColumn": 11,
+      "atlasRow": 19,
+      "currentRltilesName": "giant_spider",
+      "currentRltilesIndex": 310
+    },
+    {
+      "glyphName": "G_TOAD",
+      "glyphValue": 190,
+      "atlasIndex": 316,
+      "atlasColumn": 12,
+      "atlasRow": 19,
+      "currentRltilesName": "giant_frog",
+      "currentRltilesIndex": 128
+    },
+    {
+      "glyphName": "G_BAT",
+      "glyphValue": 191,
+      "atlasIndex": 317,
+      "atlasColumn": 13,
+      "atlasRow": 19,
+      "currentRltilesName": "bat",
+      "currentRltilesIndex": 434
+    },
+    {
+      "glyphName": "G_WISP",
+      "glyphValue": 192,
+      "atlasIndex": 318,
+      "atlasColumn": 14,
+      "atlasRow": 19,
+      "currentRltilesName": "insubstantial_wisp",
+      "currentRltilesIndex": 297
+    },
+    {
+      "glyphName": "G_PHOENIX",
+      "glyphValue": 193,
+      "atlasIndex": 319,
+      "atlasColumn": 15,
+      "atlasRow": 19,
+      "currentRltilesName": "fire_elemental",
+      "currentRltilesIndex": 2
+    },
+    {
+      "glyphName": "G_ALTAR",
+      "glyphValue": 194,
+      "atlasIndex": 320,
+      "atlasColumn": 0,
+      "atlasRow": 20,
+      "currentRltilesName": "misc_altar",
+      "currentRltilesIndex": 1083
+    },
+    {
+      "glyphName": "G_LIQUID",
+      "glyphValue": 195,
+      "atlasIndex": 321,
+      "atlasColumn": 1,
+      "atlasRow": 20,
+      "currentRltilesName": "dngn_deep_water",
+      "currentRltilesIndex": 1376
+    },
+    {
+      "glyphName": "G_FLOOR",
+      "glyphValue": 196,
+      "atlasIndex": 322,
+      "atlasColumn": 2,
+      "atlasRow": 20,
+      "currentRltilesName": "floor_of_a_room",
+      "currentRltilesIndex": 1378
+    },
+    {
+      "glyphName": "G_CHASM",
+      "glyphValue": 197,
+      "atlasIndex": 323,
+      "atlasColumn": 3,
+      "atlasRow": 20,
+      "currentRltilesName": "dark_part_of_a_room",
+      "currentRltilesIndex": 1349
+    },
+    {
+      "glyphName": "G_TRAP",
+      "glyphValue": 198,
+      "atlasIndex": 324,
+      "atlasColumn": 4,
+      "atlasRow": 20,
+      "currentRltilesName": "dngn_trap_mechanical",
+      "currentRltilesIndex": 1382
+    },
+    {
+      "glyphName": "G_FIRE",
+      "glyphValue": 199,
+      "atlasIndex": 325,
+      "atlasColumn": 5,
+      "atlasRow": 20,
+      "currentRltilesName": "fire_trap",
+      "currentRltilesIndex": 1460
+    },
+    {
+      "glyphName": "G_FOLIAGE",
+      "glyphValue": 200,
+      "atlasIndex": 326,
+      "atlasColumn": 6,
+      "atlasRow": 20,
+      "currentRltilesName": "tree",
+      "currentRltilesIndex": 1433
+    },
+    {
+      "glyphName": "G_AMULET",
+      "glyphValue": 201,
+      "atlasIndex": 327,
+      "atlasColumn": 7,
+      "atlasRow": 20,
+      "currentRltilesName": "amulet_of_yendor",
+      "currentRltilesIndex": 1207
+    },
+    {
+      "glyphName": "G_SCROLL",
+      "glyphValue": 202,
+      "atlasIndex": 328,
+      "atlasColumn": 8,
+      "atlasRow": 20,
+      "currentRltilesName": "parchment",
+      "currentRltilesIndex": 1051
+    },
+    {
+      "glyphName": "G_RING",
+      "glyphValue": 203,
+      "atlasIndex": 329,
+      "atlasColumn": 9,
+      "atlasRow": 20,
+      "currentRltilesName": "ring_green",
+      "currentRltilesIndex": 992
+    },
+    {
+      "glyphName": "G_WEAPON",
+      "glyphValue": 204,
+      "atlasIndex": 330,
+      "atlasColumn": 10,
+      "atlasRow": 20,
+      "currentRltilesName": "long_sword",
+      "currentRltilesIndex": 1106
+    },
+    {
+      "glyphName": "G_TURRET",
+      "glyphValue": 205,
+      "atlasIndex": 331,
+      "atlasColumn": 11,
+      "atlasRow": 20,
+      "currentRltilesName": "dngn_orcish_idol",
+      "currentRltilesIndex": 1370
+    },
+    {
+      "glyphName": "G_TOTEM",
+      "glyphValue": 206,
+      "atlasIndex": 332,
+      "atlasColumn": 12,
+      "atlasRow": 20,
+      "currentRltilesName": "dngn_orcish_idol",
+      "currentRltilesIndex": 1370
+    },
+    {
+      "glyphName": "G_GOOD_MAGIC",
+      "glyphValue": 207,
+      "atlasIndex": 333,
+      "atlasColumn": 13,
+      "atlasRow": 20,
+      "currentRltilesName": "zap_flash",
+      "currentRltilesIndex": 1478
+    },
+    {
+      "glyphName": "G_BAD_MAGIC",
+      "glyphValue": 208,
+      "atlasIndex": 334,
+      "atlasColumn": 14,
+      "atlasRow": 20,
+      "currentRltilesName": "explode_darkblue0",
+      "currentRltilesIndex": 1547
+    },
+    {
+      "glyphName": "G_DOORWAY",
+      "glyphValue": 209,
+      "atlasIndex": 335,
+      "atlasColumn": 15,
+      "atlasRow": 20,
+      "currentRltilesName": "dngn_stone_arch",
+      "currentRltilesIndex": 1394
+    },
+    {
+      "glyphName": "G_CHARM",
+      "glyphValue": 210,
+      "atlasIndex": 336,
+      "atlasColumn": 0,
+      "atlasRow": 21,
+      "currentRltilesName": "misc_orb",
+      "currentRltilesIndex": 1071
+    },
+    {
+      "glyphName": "G_WALL_TOP",
+      "glyphValue": 211,
+      "atlasIndex": 337,
+      "atlasColumn": 1,
+      "atlasRow": 21,
+      "currentRltilesName": "dngn_stone_wall",
+      "currentRltilesIndex": 1366
+    },
+    {
+      "glyphName": "G_DAR_PRIESTESS",
+      "glyphValue": 212,
+      "atlasIndex": 338,
+      "atlasColumn": 2,
+      "atlasRow": 21,
+      "currentRltilesName": "priestess",
+      "currentRltilesIndex": 591
+    },
+    {
+      "glyphName": "G_DAR_BATTLEMAGE",
+      "glyphValue": 213,
+      "atlasIndex": 339,
+      "atlasColumn": 3,
+      "atlasRow": 21,
+      "currentRltilesName": "deep_elf_mage",
+      "currentRltilesIndex": 242
+    },
+    {
+      "glyphName": "G_GOBLIN_MAGIC",
+      "glyphValue": 214,
+      "atlasIndex": 340,
+      "atlasColumn": 4,
+      "atlasRow": 21,
+      "currentRltilesName": "goblin_king",
+      "currentRltilesIndex": 614
+    },
+    {
+      "glyphName": "G_GOBLIN_CHIEFTAN",
+      "glyphValue": 215,
+      "atlasIndex": 341,
+      "atlasColumn": 5,
+      "atlasRow": 21,
+      "currentRltilesName": "chieftain",
+      "currentRltilesIndex": 624
+    },
+    {
+      "glyphName": "G_OGRE_MAGIC",
+      "glyphValue": 216,
+      "atlasIndex": 342,
+      "atlasColumn": 6,
+      "atlasRow": 21,
+      "currentRltilesName": "ogre_mage",
+      "currentRltilesIndex": 169
+    },
+    {
+      "glyphName": "G_GUARDIAN",
+      "glyphValue": 217,
+      "atlasIndex": 343,
+      "atlasColumn": 7,
+      "atlasRow": 21,
+      "currentRltilesName": "orb_guardian",
+      "currentRltilesIndex": 210
+    },
+    {
+      "glyphName": "G_WINGED_GUARDIAN",
+      "glyphValue": 218,
+      "atlasIndex": 344,
+      "atlasColumn": 8,
+      "atlasRow": 21,
+      "currentRltilesName": "angel",
+      "currentRltilesIndex": 95
+    },
+    {
+      "glyphName": "G_EGG",
+      "glyphValue": 219,
+      "atlasIndex": 345,
+      "atlasColumn": 9,
+      "atlasRow": 21,
+      "currentRltilesName": "egg",
+      "currentRltilesIndex": 1247
+    },
+    {
+      "glyphName": "G_WARDEN",
+      "glyphValue": 220,
+      "atlasIndex": 346,
+      "atlasColumn": 10,
+      "atlasRow": 21,
+      "currentRltilesName": "vault_guard",
+      "currentRltilesIndex": 92
+    },
+    {
+      "glyphName": "G_DEWAR",
+      "glyphValue": 221,
+      "atlasIndex": 347,
+      "atlasColumn": 11,
+      "atlasRow": 21,
+      "currentRltilesName": "misc_bottle",
+      "currentRltilesIndex": 1072
+    },
+    {
+      "glyphName": "G_ANCIENT_SPIRIT",
+      "glyphValue": 222,
+      "atlasIndex": 348,
+      "atlasColumn": 12,
+      "atlasRow": 21,
+      "currentRltilesName": "insubstantial_wisp",
+      "currentRltilesIndex": 297
+    },
+    {
+      "glyphName": "G_LEVER",
+      "glyphValue": 223,
+      "atlasIndex": 349,
+      "atlasColumn": 13,
+      "atlasRow": 21,
+      "currentRltilesName": "lock_pick",
+      "currentRltilesIndex": 1213
+    },
+    {
+      "glyphName": "G_LEVER_PULLED",
+      "glyphValue": 224,
+      "atlasIndex": 350,
+      "atlasColumn": 14,
+      "atlasRow": 21,
+      "currentRltilesName": "lock_pick",
+      "currentRltilesIndex": 1213
+    },
+    {
+      "glyphName": "G_BLOODWORT_STALK",
+      "glyphValue": 225,
+      "atlasIndex": 351,
+      "atlasColumn": 15,
+      "atlasRow": 21,
+      "currentRltilesName": "tree",
+      "currentRltilesIndex": 1433
+    },
+    {
+      "glyphName": "G_FLOOR_ALT",
+      "glyphValue": 226,
+      "atlasIndex": 352,
+      "atlasColumn": 0,
+      "atlasRow": 22,
+      "currentRltilesName": "floor_of_a_room",
+      "currentRltilesIndex": 1378
+    },
+    {
+      "glyphName": "G_UNICORN",
+      "glyphValue": 227,
+      "atlasIndex": 353,
+      "atlasColumn": 1,
+      "atlasRow": 22,
+      "currentRltilesName": "white_unicorn",
+      "currentRltilesIndex": 411
+    },
+    {
+      "glyphName": "G_GEM",
+      "glyphValue": 228,
+      "atlasIndex": 354,
+      "atlasColumn": 2,
+      "atlasRow": 22,
+      "currentRltilesName": "diamond",
+      "currentRltilesIndex": 968
+    },
+    {
+      "glyphName": "G_WAND",
+      "glyphValue": 229,
+      "atlasIndex": 355,
+      "atlasColumn": 3,
+      "atlasRow": 22,
+      "currentRltilesName": "magic_marker",
+      "currentRltilesIndex": 1232
+    },
+    {
+      "glyphName": "G_GRANITE",
+      "glyphValue": 230,
+      "atlasIndex": 356,
+      "atlasColumn": 4,
+      "atlasRow": 22,
+      "currentRltilesName": "dngn_stone_wall",
+      "currentRltilesIndex": 1366
+    },
+    {
+      "glyphName": "G_CARPET",
+      "glyphValue": 231,
+      "atlasIndex": 357,
+      "atlasColumn": 5,
+      "atlasRow": 22,
+      "currentRltilesName": "velvet",
+      "currentRltilesIndex": 1311
+    },
+    {
+      "glyphName": "G_CLOSED_IRON_DOOR",
+      "glyphValue": 232,
+      "atlasIndex": 358,
+      "atlasColumn": 6,
+      "atlasRow": 22,
+      "currentRltilesName": "iron_bars",
+      "currentRltilesIndex": 1432
+    },
+    {
+      "glyphName": "G_OPEN_IRON_DOOR",
+      "glyphValue": 233,
+      "atlasIndex": 359,
+      "atlasColumn": 7,
+      "atlasRow": 22,
+      "currentRltilesName": "open_door_h",
+      "currentRltilesIndex": 1428
+    },
+    {
+      "glyphName": "G_TORCH",
+      "glyphValue": 234,
+      "atlasIndex": 360,
+      "atlasColumn": 8,
+      "atlasRow": 22,
+      "currentRltilesName": "tallow_candle",
+      "currentRltilesIndex": 1215
+    },
+    {
+      "glyphName": "G_CRYSTAL",
+      "glyphValue": 235,
+      "atlasIndex": 361,
+      "atlasColumn": 9,
+      "atlasRow": 22,
+      "currentRltilesName": "misc_crystal",
+      "currentRltilesIndex": 1073
+    },
+    {
+      "glyphName": "G_PORTCULLIS",
+      "glyphValue": 236,
+      "atlasIndex": 362,
+      "atlasColumn": 10,
+      "atlasRow": 22,
+      "currentRltilesName": "iron_bars",
+      "currentRltilesIndex": 1432
+    },
+    {
+      "glyphName": "G_BARRICADE",
+      "glyphValue": 237,
+      "atlasIndex": 363,
+      "atlasColumn": 11,
+      "atlasRow": 22,
+      "currentRltilesName": "raised_drawbridge_h",
+      "currentRltilesIndex": 1449
+    },
+    {
+      "glyphName": "G_STATUE",
+      "glyphValue": 238,
+      "atlasIndex": 364,
+      "atlasColumn": 12,
+      "atlasRow": 22,
+      "currentRltilesName": "statue",
+      "currentRltilesIndex": 1345
+    },
+    {
+      "glyphName": "G_CRACKED_STATUE",
+      "glyphValue": 239,
+      "atlasIndex": 365,
+      "atlasColumn": 13,
+      "atlasRow": 22,
+      "currentRltilesName": "dngn_granite_statue",
+      "currentRltilesIndex": 1373
+    },
+    {
+      "glyphName": "G_CLOSED_CAGE",
+      "glyphValue": 240,
+      "atlasIndex": 366,
+      "atlasColumn": 14,
+      "atlasRow": 22,
+      "currentRltilesName": "iron_bars",
+      "currentRltilesIndex": 1432
+    },
+    {
+      "glyphName": "G_OPEN_CAGE",
+      "glyphValue": 241,
+      "atlasIndex": 367,
+      "atlasColumn": 15,
+      "atlasRow": 22,
+      "currentRltilesName": "open_door_v",
+      "currentRltilesIndex": 1429
+    },
+    {
+      "glyphName": "G_PEDESTAL",
+      "glyphValue": 242,
+      "atlasIndex": 368,
+      "atlasColumn": 0,
+      "atlasRow": 23,
+      "currentRltilesName": "opulent_throne",
+      "currentRltilesIndex": 1440
+    },
+    {
+      "glyphName": "G_CLOSED_COFFIN",
+      "glyphValue": 243,
+      "atlasIndex": 369,
+      "atlasColumn": 1,
+      "atlasRow": 23,
+      "currentRltilesName": "chest",
+      "currentRltilesIndex": 1209
+    },
+    {
+      "glyphName": "G_OPEN_COFFIN",
+      "glyphValue": 244,
+      "atlasIndex": 370,
+      "atlasColumn": 2,
+      "atlasRow": 23,
+      "currentRltilesName": "large_box",
+      "currentRltilesIndex": 1208
+    },
+    {
+      "glyphName": "G_MAGIC_GLYPH",
+      "glyphValue": 245,
+      "atlasIndex": 371,
+      "atlasColumn": 3,
+      "atlasRow": 23,
+      "currentRltilesName": "misc_rune",
+      "currentRltilesIndex": 1082
+    },
+    {
+      "glyphName": "G_BRIDGE",
+      "glyphValue": 246,
+      "atlasIndex": 372,
+      "atlasColumn": 4,
+      "atlasRow": 23,
+      "currentRltilesName": "dngn_metal_wall",
+      "currentRltilesIndex": 1368
+    },
+    {
+      "glyphName": "G_BONES",
+      "glyphValue": 247,
+      "atlasIndex": 373,
+      "atlasColumn": 5,
+      "atlasRow": 23,
+      "currentRltilesName": "bone",
+      "currentRltilesIndex": 929
+    },
+    {
+      "glyphName": "G_ELECTRIC_CRYSTAL",
+      "glyphValue": 248,
+      "atlasIndex": 374,
+      "atlasColumn": 6,
+      "atlasRow": 23,
+      "currentRltilesName": "crystal_ball",
+      "currentRltilesIndex": 1221
+    },
+    {
+      "glyphName": "G_ASHES",
+      "glyphValue": 249,
+      "atlasIndex": 375,
+      "atlasColumn": 7,
+      "atlasRow": 23,
+      "currentRltilesName": "bone_gray",
+      "currentRltilesIndex": 990
+    },
+    {
+      "glyphName": "G_BEDROLL",
+      "glyphValue": 250,
+      "atlasIndex": 376,
+      "atlasColumn": 8,
+      "atlasRow": 23,
+      "currentRltilesName": "piece_of_cloth",
+      "currentRltilesIndex": 1173
+    },
+    {
+      "glyphName": "G_BLOODWORT_POD",
+      "glyphValue": 251,
+      "atlasIndex": 377,
+      "atlasColumn": 9,
+      "atlasRow": 23,
+      "currentRltilesName": "slime_mold",
+      "currentRltilesIndex": 1258
+    },
+    {
+      "glyphName": "G_VINE",
+      "glyphValue": 252,
+      "atlasIndex": 378,
+      "atlasColumn": 10,
+      "atlasRow": 23,
+      "currentRltilesName": "kelp_frond",
+      "currentRltilesIndex": 1252
+    },
+    {
+      "glyphName": "G_NET",
+      "glyphValue": 253,
+      "atlasIndex": 379,
+      "atlasColumn": 11,
+      "atlasRow": 23,
+      "currentRltilesName": "web",
+      "currentRltilesIndex": 1468
+    },
+    {
+      "glyphName": "G_LICHEN",
+      "glyphValue": 254,
+      "atlasIndex": 380,
+      "atlasColumn": 12,
+      "atlasRow": 23,
+      "currentRltilesName": "lichen",
+      "currentRltilesIndex": 456
+    },
+    {
+      "glyphName": "G_PIPES",
+      "glyphValue": 255,
+      "atlasIndex": 381,
+      "atlasColumn": 13,
+      "atlasRow": 23,
+      "currentRltilesName": "iron_chain",
+      "currentRltilesIndex": 1347
+    },
+    {
+      "glyphName": "G_SAC_ALTAR",
+      "glyphValue": 256,
+      "atlasIndex": 382,
+      "atlasColumn": 14,
+      "atlasRow": 23,
+      "currentRltilesName": "dngn_altar_yredelemnul",
+      "currentRltilesIndex": 1402
+    },
+    {
+      "glyphName": "G_ORB_ALTAR",
+      "glyphValue": 257,
+      "atlasIndex": 383,
+      "atlasColumn": 15,
+      "atlasRow": 23,
+      "currentRltilesName": "dngn_altar_zin",
+      "currentRltilesIndex": 1399
+    }
+  ]
+}
