@@ -53,8 +53,9 @@
 #define FOG_STATUS_MAGIC_MAPPED   2
 #define FOG_STATUS_UNDISCOVERED   3
 
-#define WALL_EDGE_LIGHT_BLEED_PERCENT 18
-#define WALL_EDGE_VISIBLE_BLEED_PERCENT 18
+#define WALL_EDGE_LIGHT_BLEED_PERCENT 9
+#define WALL_EDGE_VISIBLE_BLEED_PERCENT 9
+#define WALL_EDGE_CENTER_ALPHA        255
 #define CHASM_EDGE_RIM_PERCENT         28
 #define CHASM_FLOOR_FALLOFF_PERCENT    18
 #define CHASM_LIGHT_BLEED_PERCENT      64
@@ -853,6 +854,7 @@ static boolean screenTileCanRevealFog(const ScreenTile *tile, int x, int y);
 static boolean screenTileCanReceiveVisualEffect(const ScreenTile *tile, int x, int y);
 static boolean screenTileCanReceiveChasmShadow(const ScreenTile *tile, int x, int y);
 static boolean screenTileCastsChasmShadow(const ScreenTile *tile, int x, int y);
+static boolean screenTileIsWall(const ScreenTile *tile, int x, int y);
 static boolean screenTileIsFluidSurface(const ScreenTile *tile, int x, int y);
 static boolean screenTileLooksWarmFluid(const ScreenTile *tile);
 static boolean screenTileIsBogSurface(const ScreenTile *tile, int x, int y);
@@ -1262,6 +1264,60 @@ static void renderGpuChasmEdgeShadows(GPU_Target *target, int outputWidth, int o
 }
 
 
+static void renderGpuWallFogMask(GPU_Target *target, GPU_Rect tileRect, int x, int y) {
+    boolean revealLeft = false;
+    boolean revealRight = false;
+    boolean revealUp = false;
+    boolean revealDown = false;
+    int bleedPercent = WALL_EDGE_VISIBLE_BLEED_PERCENT;
+
+    if (screenCellIsDungeonMap(x - 1, y)) {
+        ScreenTile *neighbor = &screenTiles[y][x - 1];
+        if (screenTileCanRevealFog(neighbor, x - 1, y)) {
+            revealLeft = true;
+            bleedPercent = max(bleedPercent, wallEdgeBleedPercentForReveal(neighbor->fogStatus));
+        }
+    }
+    if (screenCellIsDungeonMap(x + 1, y)) {
+        ScreenTile *neighbor = &screenTiles[y][x + 1];
+        if (screenTileCanRevealFog(neighbor, x + 1, y)) {
+            revealRight = true;
+            bleedPercent = max(bleedPercent, wallEdgeBleedPercentForReveal(neighbor->fogStatus));
+        }
+    }
+    if (screenCellIsDungeonMap(x, y - 1)) {
+        ScreenTile *neighbor = &screenTiles[y - 1][x];
+        if (screenTileCanRevealFog(neighbor, x, y - 1)) {
+            revealUp = true;
+            bleedPercent = max(bleedPercent, wallEdgeBleedPercentForReveal(neighbor->fogStatus));
+        }
+    }
+    if (screenCellIsDungeonMap(x, y + 1)) {
+        ScreenTile *neighbor = &screenTiles[y + 1][x];
+        if (screenTileCanRevealFog(neighbor, x, y + 1)) {
+            revealDown = true;
+            bleedPercent = max(bleedPercent, wallEdgeBleedPercentForReveal(neighbor->fogStatus));
+        }
+    }
+
+    float bleedX = max(1, round(tileRect.w * bleedPercent / 100.0));
+    float bleedY = max(1, round(tileRect.h * bleedPercent / 100.0));
+    float left = revealLeft ? bleedX : 0;
+    float right = revealRight ? bleedX : 0;
+    float top = revealUp ? bleedY : 0;
+    float bottom = revealDown ? bleedY : 0;
+
+    GPU_Rect maskRect = tileRect;
+    maskRect.x += left;
+    maskRect.y += top;
+    maskRect.w -= left + right;
+    maskRect.h -= top + bottom;
+    if (maskRect.w > 0 && maskRect.h > 0) {
+        GPU_RectangleFilled2(target, maskRect, gpuByteColor(2, 3, 5, WALL_EDGE_CENTER_ALPHA));
+    }
+}
+
+
 static void renderGpuFogLightOverlay(GPU_Target *target, int outputWidth, int outputHeight) {
     static const int dirs[4][2] = {
         { 0, -1 },
@@ -1290,6 +1346,11 @@ static void renderGpuFogLightOverlay(GPU_Target *target, int outputWidth, int ou
 
             GPU_Rect tileRect = gpuScreenCellRect(x, y, outputWidth, outputHeight);
             if (tileRect.w <= 0 || tileRect.h <= 0) {
+                continue;
+            }
+
+            if (screenTileIsWall(tile, x, y)) {
+                renderGpuWallFogMask(target, tileRect, x, y);
                 continue;
             }
 
