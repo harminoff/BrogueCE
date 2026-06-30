@@ -851,6 +851,8 @@ static boolean screenTileDrawsUiOverlay(const ScreenTile *tile);
 static boolean screenTileHasDungeonVisualContent(const ScreenTile *tile);
 static boolean screenTileCanRevealFog(const ScreenTile *tile, int x, int y);
 static boolean screenTileCanReceiveVisualEffect(const ScreenTile *tile, int x, int y);
+static boolean screenTileCanReceiveChasmShadow(const ScreenTile *tile, int x, int y);
+static boolean screenTileCastsChasmShadow(const ScreenTile *tile, int x, int y);
 static boolean screenTileIsFluidSurface(const ScreenTile *tile, int x, int y);
 static boolean screenTileLooksWarmFluid(const ScreenTile *tile);
 static boolean screenTileIsBogSurface(const ScreenTile *tile, int x, int y);
@@ -1155,6 +1157,111 @@ static void renderGpuChasmFogLightBleed(GPU_Target *target, GPU_Rect chasmRect, 
 }
 
 
+static void renderGpuChasmRimBand(GPU_Target *target, GPU_Rect tileRect, int dx, int dy) {
+    int depth = max(2, round((dx ? tileRect.w : tileRect.h) * CHASM_EDGE_RIM_PERCENT / 100.0));
+    int band = max(1, (depth + 2) / 3);
+    const Uint8 alpha[3] = {105, 54, 22};
+
+    for (int i = 0; i < 3; i++) {
+        GPU_Rect shadow = tileRect;
+        if (dx < 0) {
+            shadow.x = tileRect.x + i * band;
+            shadow.w = min((float)band, tileRect.x + depth - shadow.x);
+        } else if (dx > 0) {
+            shadow.x = tileRect.x + tileRect.w - (i + 1) * band;
+            shadow.w = min((float)band, tileRect.x + tileRect.w - shadow.x);
+        } else if (dy < 0) {
+            shadow.y = tileRect.y + i * band;
+            shadow.h = min((float)band, tileRect.y + depth - shadow.y);
+        } else if (dy > 0) {
+            shadow.y = tileRect.y + tileRect.h - (i + 1) * band;
+            shadow.h = min((float)band, tileRect.y + tileRect.h - shadow.y);
+        }
+
+        if (shadow.w <= 0 || shadow.h <= 0) {
+            continue;
+        }
+
+        GPU_RectangleFilled2(target, shadow, gpuByteColor(9, 12, 24, alpha[i]));
+    }
+}
+
+
+static void renderGpuChasmFloorFalloffBand(GPU_Target *target, GPU_Rect tileRect, int dx, int dy) {
+    int depth = max(2, round((dx ? tileRect.w : tileRect.h) * CHASM_FLOOR_FALLOFF_PERCENT / 100.0));
+    int band = max(1, (depth + 2) / 3);
+    const Uint8 alpha[3] = {48, 22, 8};
+
+    for (int i = 0; i < 3; i++) {
+        GPU_Rect shadow = tileRect;
+        if (dx < 0) {
+            shadow.x = tileRect.x + i * band;
+            shadow.w = min((float)band, tileRect.x + depth - shadow.x);
+        } else if (dx > 0) {
+            shadow.x = tileRect.x + tileRect.w - (i + 1) * band;
+            shadow.w = min((float)band, tileRect.x + tileRect.w - shadow.x);
+        } else if (dy < 0) {
+            shadow.y = tileRect.y + i * band;
+            shadow.h = min((float)band, tileRect.y + depth - shadow.y);
+        } else if (dy > 0) {
+            shadow.y = tileRect.y + tileRect.h - (i + 1) * band;
+            shadow.h = min((float)band, tileRect.y + tileRect.h - shadow.y);
+        }
+
+        if (shadow.w <= 0 || shadow.h <= 0) {
+            continue;
+        }
+
+        GPU_RectangleFilled2(target, shadow, gpuByteColor(0, 0, 0, alpha[i]));
+    }
+}
+
+
+static void renderGpuChasmEdgeShadows(GPU_Target *target, int outputWidth, int outputHeight) {
+    static const int dirs[4][2] = {
+        { 0, -1 },
+        { 1,  0 },
+        { 0,  1 },
+        { -1, 0 }
+    };
+
+    GPU_SetShapeBlendMode(GPU_BLEND_NORMAL);
+    GPU_SetShapeBlending(true);
+
+    for (int x = STAT_BAR_WIDTH + 1; x < STAT_BAR_WIDTH + 1 + DCOLS; x++) {
+        for (int y = MESSAGE_LINES; y < MESSAGE_LINES + DROWS; y++) {
+            ScreenTile *tile = &screenTiles[y][x];
+            if (!screenTileCastsChasmShadow(tile, x, y)) {
+                continue;
+            }
+
+            GPU_Rect tileRect = gpuScreenCellRect(x, y, outputWidth, outputHeight);
+            if (tileRect.w <= 0 || tileRect.h <= 0) {
+                continue;
+            }
+
+            for (int i = 0; i < 4; i++) {
+                int neighborX = x + dirs[i][0];
+                int neighborY = y + dirs[i][1];
+                if (!screenCellIsDungeonMap(neighborX, neighborY)) {
+                    continue;
+                }
+
+                ScreenTile *neighbor = &screenTiles[neighborY][neighborX];
+                if (screenTileCanReceiveChasmShadow(neighbor, neighborX, neighborY)) {
+                    renderGpuChasmRimBand(target, tileRect, dirs[i][0], dirs[i][1]);
+                    renderGpuChasmFloorFalloffBand(
+                        target,
+                        gpuScreenCellRect(neighborX, neighborY, outputWidth, outputHeight),
+                        -dirs[i][0],
+                        -dirs[i][1]);
+                }
+            }
+        }
+    }
+}
+
+
 static void renderGpuFogLightOverlay(GPU_Target *target, int outputWidth, int outputHeight) {
     static const int dirs[4][2] = {
         { 0, -1 },
@@ -1352,6 +1459,7 @@ static void updateScreenWithSdlGpu(void) {
     }
 
     renderGpuFluidShimmer(target, outputWidth, outputHeight, nowMs);
+    renderGpuChasmEdgeShadows(target, outputWidth, outputHeight);
     renderGpuFogLightOverlay(target, outputWidth, outputHeight);
     renderGpuLightHalos(target, outputWidth, outputHeight, nowMs);
     GPU_Flip(target);
