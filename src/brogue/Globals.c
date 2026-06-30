@@ -258,14 +258,14 @@ const color poisonGasColor =        {75,    25,     85,     0,      0,          
 const color confusionGasColor =     {60,    60,     60,     40,     40,         40,         0,      true};
 
 // interface colors
-const color itemColor =             {100,   95,     -30,    0,      0,          0,          0,      false};
-const color blueBar =               {15,    10,     50,     0,      0,          0,          0,      false};
-const color redBar =                {45,    10,     15,     0,      0,          0,          0,      false};
-const color hiliteColor =           {100,   100,    0,      0,      0,          0,          0,      false};
-const color interfaceBoxColor =     {7,     6,      15,     0,      0,          0,          0,      false};
-const color interfaceButtonColor =  {18,    15,     38,     0,      0,          0,          0,      false};
-const color buttonHoverColor =      {100,   70,     40,     0,      0,          0,          0,      false};
-const color titleButtonColor =      {23,    15,     30,     0,      0,          0,          0,      false};
+const color itemColor =             {95,    98,     55,     0,      0,          0,          0,      false}; // dracula yellow
+const color blueBar =               {55,    91,     99,     0,      0,          0,          0,      false}; // dracula cyan
+const color redBar =                {100,   33,     33,     0,      0,          0,          0,      false}; // dracula red
+const color hiliteColor =           {74,    58,     98,     0,      0,          0,          0,      false}; // dracula purple
+const color interfaceBoxColor =     {16,    16,     21,     0,      0,          0,          0,      false}; // dracula background
+const color interfaceButtonColor =  {27,    28,     35,     0,      0,          0,          0,      false}; // dracula selection
+const color buttonHoverColor =      {74,    58,     98,     0,      0,          0,          0,      false}; // dracula purple
+const color titleButtonColor =      {38,    45,     64,     0,      0,          0,          0,      false}; // dracula comment
 
 const color playerInvisibleColor =  {30,    30,     40,     0,      0,          80,         0,      true};
 const color playerInLightColor =    {100,   90,     30,     0,      0,          0,          0,      false};
@@ -275,12 +275,12 @@ const color playerInDarknessColor = {40,    40,     65,     0,      0,          
 const color inLightMultiplierColor ={150,   150,    75,     150,    150,        75,         100,    true};
 const color inDarknessMultiplierColor={66,  66,     120,    66,     66,         120,        66,     true};
 
-const color goodMessageColor =      {60,    50,     100,    0,      0,          0,          0,      false};
-const color badMessageColor =       {100,   50,     60,     0,      0,          0,          0,      false};
-const color advancementMessageColor ={50,   100,    60,     0,      0,          0,          0,      false};
-const color itemMessageColor =      {100,   100,    50,     0,      0,          0,          0,      false};
-const color flavorTextColor =       {50,    40,     90,     0,      0,          0,          0,      false};
-const color backgroundMessageColor ={60,    20,     70,     0,      0,          0,          0,      false};
+const color goodMessageColor =      {31,    98,     48,     0,      0,          0,          0,      false}; // dracula green
+const color badMessageColor =       {100,   33,     33,     0,      0,          0,          0,      false}; // dracula red
+const color advancementMessageColor ={55,   91,     99,     0,      0,          0,          0,      false}; // dracula cyan
+const color itemMessageColor =      {95,    98,     55,     0,      0,          0,          0,      false}; // dracula yellow
+const color flavorTextColor =       {55,    91,     99,     0,      0,          0,          0,      false}; // dracula cyan
+const color backgroundMessageColor ={100,   47,     78,     0,      0,          0,          0,      false}; // dracula pink
 
 const color superVictoryColor =     {150,   100,    300,    0,      0,          0,          0,      false};
 

@@ -172,6 +172,62 @@ void drawButtonsInState(buttonState *state, screenDisplayBuffer *dbuf) {
     }
 }
 
+static boolean buttonIsSelectable(const brogueButton *button) {
+    return ((button->flags & B_DRAW) && (button->flags & B_ENABLED));
+}
+
+static boolean buttonIsKeyboardFocusable(const brogueButton *button) {
+    return (buttonIsSelectable(button) && (button->flags & B_KEYPRESS_HIGHLIGHT));
+}
+
+static short firstSelectableButton(buttonState *state) {
+    for (short i = 0; i < state->buttonCount; i++) {
+        if (buttonIsKeyboardFocusable(&(state->buttons[i]))) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+static short nextSelectableButton(buttonState *state, short direction) {
+    short start = state->buttonFocused;
+
+    if (state->buttonCount <= 0) {
+        return -1;
+    }
+    if (start < 0) {
+        start = direction > 0 ? -1 : state->buttonCount;
+    }
+    for (short offset = 1; offset <= state->buttonCount; offset++) {
+        short candidate = (start + direction * offset + state->buttonCount) % state->buttonCount;
+        if (buttonIsKeyboardFocusable(&(state->buttons[candidate]))) {
+            return candidate;
+        }
+    }
+    return -1;
+}
+
+static boolean focusButtonFromKeyboard(buttonState *state, signed long key) {
+    short direction = 0;
+    short focusedButton;
+
+    if (key == TAB_KEY || key == RIGHT_ARROW || key == RIGHT_KEY || key == DOWN_ARROW || key == DOWN_KEY) {
+        direction = 1;
+    } else if (key == LEFT_ARROW || key == LEFT_KEY || key == UP_ARROW || key == UP_KEY) {
+        direction = -1;
+    } else {
+        return false;
+    }
+
+    focusedButton = nextSelectableButton(state, direction);
+    if (focusedButton >= 0) {
+        state->buttonFocused = focusedButton;
+        state->buttonDepressed = -1;
+        return true;
+    }
+    return false;
+}
+
 void initializeButtonState(buttonState *state,
                            brogueButton *buttons,
                            short buttonCount,
@@ -189,6 +245,7 @@ void initializeButtonState(buttonState *state,
     for (int i=0; i < state->buttonCount; i++) {
         state->buttons[i] = buttons[i];
     }
+    state->buttonFocused = firstSelectableButton(state);
 }
 
 // Processes one round of user input, and updates `state` accordingly.
@@ -259,18 +316,25 @@ short processButtonInput(buttonState *state, boolean *canceled, rogueEvent *even
     // Keystroke:
     if (event->eventType == KEYSTROKE) {
 
+        if (event->param1 == RETURN_KEY && state->buttonFocused >= 0) {
+            state->buttonDepressed = state->buttonFocused;
+            buttonUsed = true;
+        }
+
         // Cycle through all of the hotkeys of all of the buttons.
-        for (int i=0; i < state->buttonCount; i++) {
+        for (int i=0; !buttonUsed && i < state->buttonCount; i++) {
             for (int k = 0; k < 10 && state->buttons[i].hotkey[k]; k++) {
                 if (event->param1 == state->buttons[i].hotkey[k]) {
                     // This button was chosen.
 
                     if (state->buttons[i].flags & B_DRAW) {
                         // Restore the depressed and focused buttons.
+                        state->buttonFocused = i;
 
                         // If the button likes to flash when keypressed:
                         if (state->buttons[i].flags & B_KEYPRESS_HIGHLIGHT) {
                             // Depress the chosen button.
+                            state->buttonDepressed = i;
 
                             // Update the display.
                             const SavedDisplayBuffer rbuf = saveDisplayBuffer();
@@ -297,6 +361,10 @@ short processButtonInput(buttonState *state, boolean *canceled, rogueEvent *even
                     break;
                 }
             }
+        }
+
+        if (!buttonUsed && focusButtonFromKeyboard(state, event->param1)) {
+            return -1;
         }
 
         if (!buttonUsed

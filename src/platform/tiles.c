@@ -18,14 +18,26 @@
 #define MAX_TILE_SIZE  64   // maximum width or height (px) of screen tiles before we switch to linear interpolation
 
 #define G_WALL_TILE_INDEX       258
+#define G_POTION_TILE_INDEX     256
+#define G_UP_STAIRS_TILE_INDEX  275
+#define G_DOWN_STAIRS_TILE_INDEX 277
+#define G_ALTAR_TILE_INDEX      320
 #define G_BOG_TILE_INDEX        265
 #define G_LIQUID_TILE_INDEX     321
 #define G_FLOOR_TILE_INDEX      322
 #define G_CHASM_TILE_INDEX      323
+#define G_FIRE_TILE_INDEX       325
+#define G_AMULET_TILE_INDEX     327
+#define G_SCROLL_TILE_INDEX     328
+#define G_GOOD_MAGIC_TILE_INDEX 333
+#define G_BAD_MAGIC_TILE_INDEX  334
 #define G_WALL_TOP_TILE_INDEX   337
 #define G_FLOOR_ALT_TILE_INDEX  352
 #define G_GRANITE_TILE_INDEX    356
 #define G_CARPET_TILE_INDEX     357
+#define G_TORCH_TILE_INDEX      360
+#define G_CRYSTAL_TILE_INDEX    361
+#define G_MAGIC_GLYPH_TILE_INDEX 371
 #define G_BRIDGE_TILE_INDEX     372
 #define G_PLAYER_TILE_INDEX     278
 #define TERRAIN_FLOOR_FIRST     384
@@ -42,6 +54,7 @@
 #define WALL_EDGE_VISIBLE_BLEED_PERCENT 18
 #define CHASM_EDGE_RIM_PERCENT         28
 #define CHASM_FLOOR_FALLOFF_PERCENT    18
+#define CHASM_LIGHT_BLEED_PERCENT      64
 #define FOG_ALPHA_HIDDEN             242
 #define FOG_ALPHA_REMEMBERED         135
 #define FOG_ALPHA_MAGIC_MAPPED       165
@@ -50,6 +63,12 @@
 #define AMBIENT_PARTICLE_MAX          96
 #define AMBIENT_PARTICLE_SPAWN_MS     95
 #define AMBIENT_PARTICLE_TRIES         8
+#define FLUID_SHIMMER_ALPHA_BASE       6
+#define FLUID_SHIMMER_ALPHA_WAVE      14
+#define WATER_MOTION_WASH_ALPHA        9
+#define WATER_MOTION_RIPPLE_ALPHA     28
+#define WATER_MOTION_EDGE_ALPHA       34
+#define LIGHT_HALO_MAX_RADIUS          5
 
 
 // How each tile should be processed:
@@ -98,6 +117,14 @@ typedef struct AmbientParticleSpec {
     Uint8 colorCount;
     Uint8 red[2], green[2], blue[2];
 } AmbientParticleSpec;
+
+typedef struct LightHaloSpec {
+    boolean active;
+    Uint8 red, green, blue;
+    Uint8 alpha;
+    Uint8 radius;
+    Uint8 flicker;
+} LightHaloSpec;
 
 static SDL_Window *Win = NULL;      // the SDL window
 static SDL_Surface *TilesPNG;       // source PNG
@@ -869,11 +896,105 @@ static boolean screenTileCanRevealFog(const ScreenTile *tile, int x, int y) {
         || screenTileDrawsUiOverlay(tile)
         || !screenCellIsDungeonMap(x, y)
         || tile->fogStatus == FOG_STATUS_UNDISCOVERED
-        || screenTileIsWall(tile, x, y)) {
+        || screenTileIsWall(tile, x, y)
+        || screenTileIsChasm(tile, x, y)) {
         return false;
     }
 
     return foggedVisualCharIndex(tile) > ' ' || tile->terrainCharIndex >= 256;
+}
+
+
+static boolean screenTileCanReceiveVisualEffect(const ScreenTile *tile, int x, int y) {
+    return screenTileHasDungeonContext(tile)
+        && !screenTileDrawsUiOverlay(tile)
+        && screenCellIsDungeonMap(x, y)
+        && tile->fogStatus == FOG_STATUS_VISIBLE
+        && (foggedVisualCharIndex(tile) > ' ' || tile->terrainCharIndex >= 256);
+}
+
+
+static short screenTileVariantVisualCharIndex(const ScreenTile *tile, int x, int y) {
+    int variantX = tile->mapX >= 0 ? tile->mapX : x;
+    int variantY = tile->mapY >= 0 ? tile->mapY : y;
+    return terrainVariantCharIndex(foggedVisualCharIndex(tile), variantX, variantY, tile->depth);
+}
+
+
+static short screenTileVariantTerrainCharIndex(const ScreenTile *tile, int x, int y) {
+    int variantX = tile->mapX >= 0 ? tile->mapX : x;
+    int variantY = tile->mapY >= 0 ? tile->mapY : y;
+    short terrainIndex = tile->terrainCharIndex >= 256
+        ? tile->terrainCharIndex
+        : foggedVisualCharIndex(tile);
+    return terrainVariantCharIndex(terrainIndex, variantX, variantY, tile->depth);
+}
+
+
+static boolean screenTileIsFluidSurface(const ScreenTile *tile, int x, int y) {
+    short visualIndex = screenTileVariantVisualCharIndex(tile, x, y);
+    short terrainIndex = screenTileVariantTerrainCharIndex(tile, x, y);
+    return visualIndex == G_LIQUID_TILE_INDEX
+        || visualIndex == G_BOG_TILE_INDEX
+        || terrainIndex == G_LIQUID_TILE_INDEX
+        || terrainIndex == G_BOG_TILE_INDEX;
+}
+
+
+static boolean screenTileLooksWarmFluid(const ScreenTile *tile) {
+    return (tile->foreRed > tile->foreBlue + 18 && tile->foreRed > tile->foreGreen + 8)
+        || (tile->backRed > tile->backBlue + 18 && tile->backRed > tile->backGreen + 8);
+}
+
+
+static boolean screenTileIsBogSurface(const ScreenTile *tile, int x, int y) {
+    return screenTileVariantVisualCharIndex(tile, x, y) == G_BOG_TILE_INDEX
+        || screenTileVariantTerrainCharIndex(tile, x, y) == G_BOG_TILE_INDEX;
+}
+
+
+static boolean screenTileIsWaterSurface(const ScreenTile *tile, int x, int y) {
+    return screenTileIsFluidSurface(tile, x, y)
+        && !screenTileIsBogSurface(tile, x, y)
+        && !screenTileLooksWarmFluid(tile);
+}
+
+
+static LightHaloSpec lightHaloSpecForIndex(short tileIndex) {
+    switch (tileIndex) {
+        case G_FIRE_TILE_INDEX:
+            return (LightHaloSpec){ true, 255, 110, 38, 58, 4, 18 };
+        case G_TORCH_TILE_INDEX:
+            return (LightHaloSpec){ true, 255, 152, 62, 46, 3, 14 };
+        case G_CRYSTAL_TILE_INDEX:
+            return (LightHaloSpec){ true, 100, 196, 255, 36, 3, 10 };
+        case G_MAGIC_GLYPH_TILE_INDEX:
+        case G_GOOD_MAGIC_TILE_INDEX:
+            return (LightHaloSpec){ true, 126, 116, 255, 34, 3, 12 };
+        case G_BAD_MAGIC_TILE_INDEX:
+            return (LightHaloSpec){ true, 200, 70, 255, 38, 3, 14 };
+        case G_AMULET_TILE_INDEX:
+            return (LightHaloSpec){ true, 255, 214, 80, 36, 3, 8 };
+        case G_ALTAR_TILE_INDEX:
+        case G_UP_STAIRS_TILE_INDEX:
+        case G_DOWN_STAIRS_TILE_INDEX:
+            return (LightHaloSpec){ true, 176, 154, 255, 22, 2, 6 };
+        case G_POTION_TILE_INDEX:
+        case G_SCROLL_TILE_INDEX:
+            return (LightHaloSpec){ true, 255, 244, 130, 20, 1, 5 };
+    }
+
+    return (LightHaloSpec){ false, 0, 0, 0, 0, 0, 0 };
+}
+
+
+static LightHaloSpec lightHaloSpecForTile(const ScreenTile *tile, int x, int y) {
+    LightHaloSpec visualSpec = lightHaloSpecForIndex(screenTileVariantVisualCharIndex(tile, x, y));
+    if (visualSpec.active) {
+        return visualSpec;
+    }
+
+    return lightHaloSpecForIndex(screenTileVariantTerrainCharIndex(tile, x, y));
 }
 
 
@@ -895,6 +1016,29 @@ static int wallEdgeBleedPercentForReveal(short fogStatus) {
     return fogStatus == FOG_STATUS_VISIBLE
         ? WALL_EDGE_VISIBLE_BLEED_PERCENT
         : WALL_EDGE_LIGHT_BLEED_PERCENT;
+}
+
+
+static Uint8 chasmFogAlphaForBand(short fogStatus, int bandIndex) {
+    static const Uint8 visible[3] = {78, 138, 205};
+    static const Uint8 remembered[3] = {178, 212, 235};
+    static const Uint8 magicMapped[3] = {192, 220, 238};
+
+    if (bandIndex < 0) {
+        bandIndex = 0;
+    } else if (bandIndex > 2) {
+        bandIndex = 2;
+    }
+    switch (fogStatus) {
+        case FOG_STATUS_VISIBLE:
+            return visible[bandIndex];
+        case FOG_STATUS_REMEMBERED:
+            return remembered[bandIndex];
+        case FOG_STATUS_MAGIC_MAPPED:
+            return magicMapped[bandIndex];
+        default:
+            return FOG_ALPHA_HIDDEN;
+    }
 }
 
 
@@ -1081,6 +1225,36 @@ static void updateAmbientParticles(Uint32 nowMs) {
 }
 
 
+static void renderChasmFogLightBleed(SDL_Renderer *renderer, SDL_Rect chasmRect, int dx, int dy, short fogStatus) {
+    int depth = max(3, round((dx ? chasmRect.w : chasmRect.h) * CHASM_LIGHT_BLEED_PERCENT / 100.0));
+    int band = max(1, (depth + 2) / 3);
+
+    for (int i = 0; i < 3; i++) {
+        SDL_Rect edge = chasmRect;
+        if (dx < 0) {
+            edge.x = chasmRect.x + i * band;
+            edge.w = min(band, chasmRect.x + depth - edge.x);
+        } else if (dx > 0) {
+            edge.x = chasmRect.x + chasmRect.w - (i + 1) * band;
+            edge.w = min(band, chasmRect.x + chasmRect.w - edge.x);
+        } else if (dy < 0) {
+            edge.y = chasmRect.y + i * band;
+            edge.h = min(band, chasmRect.y + depth - edge.y);
+        } else if (dy > 0) {
+            edge.y = chasmRect.y + chasmRect.h - (i + 1) * band;
+            edge.h = min(band, chasmRect.y + chasmRect.h - edge.y);
+        }
+
+        if (edge.w <= 0 || edge.h <= 0) {
+            continue;
+        }
+
+        if (SDL_SetRenderDrawColor(renderer, 4, 6, 12, chasmFogAlphaForBand(fogStatus, i)) < 0) sdlfatal(__FILE__, __LINE__);
+        if (SDL_RenderFillRect(renderer, &edge) < 0) sdlfatal(__FILE__, __LINE__);
+    }
+}
+
+
 static void renderAmbientParticles(SDL_Renderer *renderer, int outputWidth, int outputHeight, Uint32 nowMs) {
     if (!Textures[0]) {
         return;
@@ -1150,6 +1324,13 @@ static void renderAmbientParticles(SDL_Renderer *renderer, int outputWidth, int 
 
 
 static void renderFogLightOverlay(SDL_Renderer *renderer, int outputWidth, int outputHeight) {
+    static const int dirs[4][2] = {
+        { 0, -1 },
+        { 1,  0 },
+        { 0,  1 },
+        { -1, 0 }
+    };
+
     SDL_Texture *overlay = SDL_CreateTexture(renderer,
         SDL_PIXELFORMAT_RGBA8888,
         SDL_TEXTUREACCESS_TARGET,
@@ -1222,6 +1403,29 @@ static void renderFogLightOverlay(SDL_Renderer *renderer, int outputWidth, int o
 
             if (SDL_SetRenderDrawColor(renderer, 4, 6, 12, fogAlphaForReveal(tile->fogStatus)) < 0) sdlfatal(__FILE__, __LINE__);
             if (SDL_RenderFillRect(renderer, &reveal) < 0) sdlfatal(__FILE__, __LINE__);
+
+            for (int i = 0; i < 4; i++) {
+                int neighborX = x + dirs[i][0];
+                int neighborY = y + dirs[i][1];
+                if (!screenCellIsDungeonMap(neighborX, neighborY)) {
+                    continue;
+                }
+
+                ScreenTile *neighbor = &screenTiles[neighborY][neighborX];
+                if (!screenTileHasDungeonContext(neighbor)
+                    || screenTileDrawsUiOverlay(neighbor)
+                    || neighbor->fogStatus == FOG_STATUS_UNDISCOVERED
+                    || !screenTileIsChasm(neighbor, neighborX, neighborY)) {
+                    continue;
+                }
+
+                SDL_Rect chasmRect;
+                chasmRect.x = neighborX * outputWidth / COLS;
+                chasmRect.y = neighborY * outputHeight / ROWS;
+                chasmRect.w = ((neighborX+1) * outputWidth / COLS) - chasmRect.x;
+                chasmRect.h = ((neighborY+1) * outputHeight / ROWS) - chasmRect.y;
+                renderChasmFogLightBleed(renderer, chasmRect, -dirs[i][0], -dirs[i][1], tile->fogStatus);
+            }
         }
     }
 
@@ -1288,6 +1492,164 @@ static SDL_Rect screenCellRect(int x, int y, int outputWidth, int outputHeight) 
     rect.w = ((x+1) * outputWidth / COLS) - rect.x;
     rect.h = ((y+1) * outputHeight / ROWS) - rect.y;
     return rect;
+}
+
+
+static void renderFluidShimmer(SDL_Renderer *renderer, int outputWidth, int outputHeight, Uint32 nowMs) {
+    static const int dirs[4][2] = {
+        { 0, -1 },
+        { 1,  0 },
+        { 0,  1 },
+        { -1, 0 }
+    };
+
+    if (SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND) < 0) sdlfatal(__FILE__, __LINE__);
+
+    for (int x = STAT_BAR_WIDTH + 1; x < STAT_BAR_WIDTH + 1 + DCOLS; x++) {
+        for (int y = MESSAGE_LINES; y < MESSAGE_LINES + DROWS; y++) {
+            ScreenTile *tile = &screenTiles[y][x];
+            if (!screenTileCanReceiveVisualEffect(tile, x, y)
+                || !screenTileIsFluidSurface(tile, x, y)) {
+                continue;
+            }
+
+            SDL_Rect rect = screenCellRect(x, y, outputWidth, outputHeight);
+            if (rect.w <= 0 || rect.h <= 0) {
+                continue;
+            }
+
+            boolean warmFluid = screenTileLooksWarmFluid(tile);
+            boolean bogFluid = screenTileIsBogSurface(tile, x, y);
+            boolean waterFluid = screenTileIsWaterSurface(tile, x, y);
+            Uint8 red = warmFluid ? 255 : (bogFluid ? 76 : 34);
+            Uint8 green = warmFluid ? 98 : (bogFluid ? 128 : 188);
+            Uint8 blue = warmFluid ? 30 : (bogFluid ? 104 : 226);
+            double phase = (sin(nowMs * 0.005 + tile->mapX * 0.83 + tile->mapY * 0.47) + 1.0) * 0.5;
+            Uint8 washAlpha = waterFluid
+                ? WATER_MOTION_WASH_ALPHA + (Uint8)round(phase * 5)
+                : FLUID_SHIMMER_ALPHA_BASE + (Uint8)round(phase * 4);
+            Uint8 waveAlpha = waterFluid
+                ? WATER_MOTION_RIPPLE_ALPHA + (Uint8)round(phase * 12)
+                : FLUID_SHIMMER_ALPHA_WAVE + (Uint8)round(phase * 10);
+
+            if (SDL_SetRenderDrawColor(renderer, red, green, blue, washAlpha) < 0) sdlfatal(__FILE__, __LINE__);
+            if (SDL_RenderFillRect(renderer, &rect) < 0) sdlfatal(__FILE__, __LINE__);
+
+            SDL_Rect wave = rect;
+            wave.h = max(1, rect.h / (waterFluid ? 7 : 5));
+            wave.y += max(0, min(rect.h - wave.h, (int)round((rect.h - wave.h) * phase)));
+            if (SDL_SetRenderDrawColor(renderer, min(255, red + 28), min(255, green + 28), min(255, blue + 28), waveAlpha) < 0) sdlfatal(__FILE__, __LINE__);
+            if (SDL_RenderFillRect(renderer, &wave) < 0) sdlfatal(__FILE__, __LINE__);
+
+            if (!waterFluid) {
+                continue;
+            }
+
+            double crossPhase = (sin(nowMs * 0.0035 + tile->mapX * 0.29 - tile->mapY * 0.71) + 1.0) * 0.5;
+            SDL_Rect crossWave = rect;
+            crossWave.h = max(1, rect.h / 9);
+            crossWave.y += max(0, min(rect.h - crossWave.h, (int)round((rect.h - crossWave.h) * crossPhase)));
+            if (SDL_SetRenderDrawColor(renderer, 78, 210, 248, (Uint8)round(waveAlpha * 0.65)) < 0) sdlfatal(__FILE__, __LINE__);
+            if (SDL_RenderFillRect(renderer, &crossWave) < 0) sdlfatal(__FILE__, __LINE__);
+
+            double verticalPhase = (sin(nowMs * 0.004 + tile->mapX * 0.61 + tile->mapY * 0.23) + 1.0) * 0.5;
+            SDL_Rect verticalWave = rect;
+            verticalWave.w = max(1, rect.w / 9);
+            verticalWave.x += max(0, min(rect.w - verticalWave.w, (int)round((rect.w - verticalWave.w) * verticalPhase)));
+            if (SDL_SetRenderDrawColor(renderer, 14, 118, 220, (Uint8)round(waveAlpha * 0.35)) < 0) sdlfatal(__FILE__, __LINE__);
+            if (SDL_RenderFillRect(renderer, &verticalWave) < 0) sdlfatal(__FILE__, __LINE__);
+
+            for (int i = 0; i < 4; i++) {
+                int neighborX = x + dirs[i][0];
+                int neighborY = y + dirs[i][1];
+                boolean neighborIsWater = false;
+                if (screenCellIsDungeonMap(neighborX, neighborY)) {
+                    ScreenTile *neighbor = &screenTiles[neighborY][neighborX];
+                    neighborIsWater = screenTileCanReceiveVisualEffect(neighbor, neighborX, neighborY)
+                        && screenTileIsWaterSurface(neighbor, neighborX, neighborY);
+                }
+                if (neighborIsWater) {
+                    continue;
+                }
+
+                SDL_Rect edge = rect;
+                int bandX = max(1, rect.w / 7);
+                int bandY = max(1, rect.h / 7);
+                if (dirs[i][0] < 0) {
+                    edge.w = bandX;
+                } else if (dirs[i][0] > 0) {
+                    edge.x += rect.w - bandX;
+                    edge.w = bandX;
+                } else if (dirs[i][1] < 0) {
+                    edge.h = bandY;
+                } else {
+                    edge.y += rect.h - bandY;
+                    edge.h = bandY;
+                }
+
+                Uint8 edgeAlpha = (Uint8)round((WATER_MOTION_EDGE_ALPHA + 10 * phase) * 0.75);
+                if (SDL_SetRenderDrawColor(renderer, 104, 225, 255, edgeAlpha) < 0) sdlfatal(__FILE__, __LINE__);
+                if (SDL_RenderFillRect(renderer, &edge) < 0) sdlfatal(__FILE__, __LINE__);
+            }
+        }
+    }
+
+    if (SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE) < 0) sdlfatal(__FILE__, __LINE__);
+}
+
+
+static void renderLightHalos(SDL_Renderer *renderer, int outputWidth, int outputHeight, Uint32 nowMs) {
+    if (SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND) < 0) sdlfatal(__FILE__, __LINE__);
+
+    for (int sourceX = STAT_BAR_WIDTH + 1; sourceX < STAT_BAR_WIDTH + 1 + DCOLS; sourceX++) {
+        for (int sourceY = MESSAGE_LINES; sourceY < MESSAGE_LINES + DROWS; sourceY++) {
+            ScreenTile *sourceTile = &screenTiles[sourceY][sourceX];
+            if (!screenTileCanReceiveVisualEffect(sourceTile, sourceX, sourceY)) {
+                continue;
+            }
+
+            LightHaloSpec spec = lightHaloSpecForTile(sourceTile, sourceX, sourceY);
+            if (!spec.active || spec.radius == 0) {
+                continue;
+            }
+
+            double flicker = 1.0 + (spec.flicker / 100.0) * sin(nowMs * 0.012 + sourceX * 1.37 + sourceY * 0.91);
+            int radius = min(spec.radius, LIGHT_HALO_MAX_RADIUS);
+
+            for (int dy = -radius; dy <= radius; dy++) {
+                for (int dx = -radius; dx <= radius; dx++) {
+                    int targetX = sourceX + dx;
+                    int targetY = sourceY + dy;
+                    int distance = abs(dx) + abs(dy);
+                    if (distance > radius || !screenCellIsDungeonMap(targetX, targetY)) {
+                        continue;
+                    }
+
+                    ScreenTile *targetTile = &screenTiles[targetY][targetX];
+                    if (!screenTileCanReceiveVisualEffect(targetTile, targetX, targetY)
+                        || screenTileIsChasm(targetTile, targetX, targetY)) {
+                        continue;
+                    }
+
+                    double falloff = 1.0 - ((double)distance / (radius + 1));
+                    Uint8 alpha = (Uint8)min(255, max(0, round(spec.alpha * flicker * falloff)));
+                    if (alpha == 0) {
+                        continue;
+                    }
+
+                    SDL_Rect rect = screenCellRect(targetX, targetY, outputWidth, outputHeight);
+                    if (rect.w <= 0 || rect.h <= 0) {
+                        continue;
+                    }
+
+                    if (SDL_SetRenderDrawColor(renderer, spec.red, spec.green, spec.blue, alpha) < 0) sdlfatal(__FILE__, __LINE__);
+                    if (SDL_RenderFillRect(renderer, &rect) < 0) sdlfatal(__FILE__, __LINE__);
+                }
+            }
+        }
+    }
+
+    if (SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE) < 0) sdlfatal(__FILE__, __LINE__);
 }
 
 
@@ -1493,7 +1855,8 @@ void updateScreen() {
                         int underlayRow = underlayCharIndex / 16;
                         int underlayColumn = underlayCharIndex % 16;
                         if (!tileEmpty[underlayRow][underlayColumn]) {
-                            setFullColorTileModMinimum(Textures[step], tile->backRed, tile->backGreen, tile->backBlue, 42);
+                            short underlayMinimum = charIndex == G_PLAYER_TILE_INDEX ? 70 : 42;
+                            setFullColorTileModMinimum(Textures[step], tile->backRed, tile->backGreen, tile->backBlue, underlayMinimum);
                             renderTileIndex(renderer, Textures[step], underlayCharIndex, dest, step);
                         }
                     }
@@ -1526,8 +1889,10 @@ void updateScreen() {
 
     Uint32 nowMs = SDL_GetTicks();
     updateAmbientParticles(nowMs);
+    renderFluidShimmer(renderer, outputWidth, outputHeight, nowMs);
     renderChasmEdgeShadows(renderer, outputWidth, outputHeight);
     renderFogLightOverlay(renderer, outputWidth, outputHeight);
+    renderLightHalos(renderer, outputWidth, outputHeight, nowMs);
     renderAmbientParticles(renderer, outputWidth, outputHeight, nowMs);
     SDL_RenderPresent(renderer);
 

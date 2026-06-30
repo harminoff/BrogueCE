@@ -2469,10 +2469,10 @@
       "role": "game",
       "brogue_glyph": "G_CHASM",
       "brogue_glyph_value": 197,
-      "source_type": "rltiles_2d",
+      "source_type": "generated_chasm_depth",
       "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
-      "rltiles_name": "dark_part_of_a_room",
-      "rltiles_index": 1349,
+      "rltiles_name": "corridor",
+      "rltiles_index": 1434,
       "fill_cell": true
     },
     {
@@ -2504,8 +2504,8 @@
       "brogue_glyph_value": 200,
       "source_type": "rltiles_2d",
       "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
-      "rltiles_name": "tree",
-      "rltiles_index": 1433,
+      "rltiles_name": "oklob_plant",
+      "rltiles_index": 171,
       "fill_cell": true
     },
     {
@@ -2878,8 +2878,8 @@
       "brogue_glyph_value": 234,
       "source_type": "rltiles_2d",
       "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
-      "rltiles_name": "tallow_candle",
-      "rltiles_index": 1215,
+      "rltiles_name": "i-fire",
+      "rltiles_index": 894,
       "fill_cell": false
     },
     {

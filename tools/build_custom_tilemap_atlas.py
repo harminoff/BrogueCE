@@ -162,6 +162,8 @@ def build_custom_graphic_atlas(
         glyph_value = glyphs[glyph_name]
         target_index = glyph_value + rlbuild.GRAPHICS_INDEX_OFFSET
         source_tile, source_index, source_name, source_id = crop_source_tile(sources, assignments[glyph_name])
+        if glyph_name == "G_PLAYER":
+            source_tile = rlbuild.remove_player_shadow(source_tile)
         rlbuild.paste_tile(atlas, source_tile, target_index, fill_cell=glyph_name in rlbuild.FILL_GLYPHS)
         entries.append({
             "atlas_index": target_index,

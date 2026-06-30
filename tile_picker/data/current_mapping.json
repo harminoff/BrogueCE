@@ -1,7 +1,7 @@
 {
   "_meta": {
-    "source": "statico/rltiles rltiles-2d.png and rltiles-2d.json",
-    "notes": "Keys are BrogueCE displayGlyph names. Values are rltiles tile names. Some Brogue-specific glyphs use nearest available rltiles fallbacks."
+    "source": "tile_picker",
+    "notes": "Generated replacement mapping for BrogueCE displayGlyph names."
   },
   "tiles": {
     "G_POTION": "sky_blue",
@@ -74,7 +74,7 @@
     "G_CHASM": "dark_part_of_a_room",
     "G_TRAP": "dngn_trap_mechanical",
     "G_FIRE": "fire_trap",
-    "G_FOLIAGE": "tree",
+    "G_FOLIAGE": "oklob_plant",
     "G_AMULET": "amulet_of_yendor",
     "G_SCROLL": "parchment",
     "G_RING": "ring_green",
@@ -108,7 +108,7 @@
     "G_CARPET": "velvet",
     "G_CLOSED_IRON_DOOR": "iron_bars",
     "G_OPEN_IRON_DOOR": "open_door_h",
-    "G_TORCH": "tallow_candle",
+    "G_TORCH": "i-fire",
     "G_CRYSTAL": "misc_crystal",
     "G_PORTCULLIS": "iron_bars",
     "G_BARRICADE": "raised_drawbridge_h",

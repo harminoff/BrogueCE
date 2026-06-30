@@ -107,7 +107,7 @@ static void drawTitleBranding(void) {
     screenDisplayBuffer dbuf;
     color panelColor = titlePanelColor();
     color brandColor = itemMessageColor;
-    color shadowColor = darkPurple;
+    color shadowColor = buttonHoverColor;
     color footerColor = titlePanelBorderColor();
     char versionLine[COLS];
     short i, titleX, titleY;
@@ -116,7 +116,8 @@ static void drawTitleBranding(void) {
     drawTitlePanel(&dbuf, 2, 3, COLS - 4, 10, "");
 
     applyColorAugment(&brandColor, &white, 18);
-    applyColorAverage(&shadowColor, &black, 15);
+    applyColorAverage(&shadowColor, &interfaceBoxColor, 40);
+    applyColorAverage(&shadowColor, &black, 30);
 
     titleY = 5;
     for (i = 0; i < CURSED_BROGUE_TITLE_LINE_COUNT; i++) {

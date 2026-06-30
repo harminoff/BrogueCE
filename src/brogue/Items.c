@@ -1863,6 +1863,149 @@ static short apparentRingBonus(const enum ringKind kind) {
     return retval;
 }
 
+static void comparisonColorEscape(char *buf, short value, boolean higherIsBetter,
+                                  const char *goodColorEscape, const char *badColorEscape,
+                                  const char *whiteColorEscape) {
+    const char *escape = whiteColorEscape;
+
+    if (value != 0) {
+        escape = ((value > 0) == higherIsBetter) ? goodColorEscape : badColorEscape;
+    }
+    sprintf(buf, "%s%+i%s", escape, value, whiteColorEscape);
+}
+
+static fixpt weaponAverageDamage(item *theItem) {
+    fixpt averageDamage = (theItem->damage.lowerBound + theItem->damage.upperBound) * FP_FACTOR / 2;
+    fixpt enchant = ((theItem->flags & ITEM_IDENTIFIED) || rogue.playbackOmniscience)
+        ? netEnchant(theItem)
+        : strengthModifier(theItem);
+
+    return averageDamage * damageFraction(enchant) / FP_FACTOR;
+}
+
+static short weaponAccuracy(item *theItem) {
+    fixpt enchant = ((theItem->flags & ITEM_IDENTIFIED) || rogue.playbackOmniscience)
+        ? netEnchant(theItem)
+        : strengthModifier(theItem);
+
+    return player.info.accuracy * accuracyFraction(enchant) / FP_FACTOR;
+}
+
+static short comparisonArmorValue(item *theItem) {
+    short armorValue;
+
+    if ((theItem->flags & ITEM_IDENTIFIED) || rogue.playbackOmniscience) {
+        armorValue = (theItem->armor * FP_FACTOR + netEnchant(theItem) * 10) / FP_FACTOR / 10;
+    } else {
+        armorValue = armorValueIfUnenchanted(theItem);
+    }
+    return max(0, armorValue);
+}
+
+static void appendItemComparison(char *buf, item *theItem,
+                                 const char *goodColorEscape,
+                                 const char *badColorEscape,
+                                 const char *whiteColorEscape) {
+    char buf2[1000], buf3[100], referenceName[COLS * 3];
+    item *referenceItem = NULL;
+    short currentAccuracy, newAccuracy, currentArmor, newArmor, stealthDelta;
+    fixpt currentDamage, newDamage;
+
+    if (theItem->category & WEAPON) {
+        referenceItem = rogue.weapon;
+        currentAccuracy = referenceItem ? weaponAccuracy(referenceItem) : player.info.accuracy;
+        currentDamage = referenceItem
+            ? weaponAverageDamage(referenceItem)
+            : (player.info.damage.lowerBound + player.info.damage.upperBound) * FP_FACTOR / 2;
+        newAccuracy = weaponAccuracy(theItem);
+        newDamage = weaponAverageDamage(theItem);
+
+        if (referenceItem) {
+            itemName(referenceItem, referenceName, false, false, NULL);
+        } else {
+            strcpy(referenceName, "your bare hands");
+        }
+        upperCase(referenceName);
+
+        sprintf(buf2, "COMPARISON vs %s\n", referenceName);
+        strcat(buf, buf2);
+        comparisonColorEscape(buf3, (newAccuracy * 100 / max(1, currentAccuracy)) - 100, true,
+                              goodColorEscape, badColorEscape, whiteColorEscape);
+        sprintf(buf2, " Accuracy: %s%%", buf3);
+        strcat(buf, buf2);
+        comparisonColorEscape(buf3, (newDamage * 100 / max(FP_FACTOR, currentDamage)) - 100, true,
+                              goodColorEscape, badColorEscape, whiteColorEscape);
+        sprintf(buf2, "   Damage: %s%%", buf3);
+        strcat(buf, buf2);
+        comparisonColorEscape(buf3, theItem->strengthRequired - (referenceItem ? referenceItem->strengthRequired : 0), false,
+                              goodColorEscape, badColorEscape, whiteColorEscape);
+        sprintf(buf2, "\n Strength req: %s", buf3);
+        strcat(buf, buf2);
+        if (!((theItem->flags & ITEM_IDENTIFIED) || rogue.playbackOmniscience)) {
+            strcat(buf, "\n Assumes no hidden weapon properties.");
+        }
+        strcat(buf, "\n\n");
+    } else if (theItem->category & ARMOR) {
+        referenceItem = rogue.armor;
+        currentArmor = displayedArmorValue();
+        newArmor = comparisonArmorValue(theItem);
+        stealthDelta = armorStealthAdjustment(theItem) - armorStealthAdjustment(referenceItem);
+
+        if (referenceItem) {
+            itemName(referenceItem, referenceName, false, false, NULL);
+        } else {
+            strcpy(referenceName, "no armor");
+        }
+        upperCase(referenceName);
+
+        sprintf(buf2, "COMPARISON vs %s\n", referenceName);
+        strcat(buf, buf2);
+        comparisonColorEscape(buf3, newArmor - currentArmor, true,
+                              goodColorEscape, badColorEscape, whiteColorEscape);
+        sprintf(buf2, " Armor: %i -> %i (%s)", currentArmor, newArmor, buf3);
+        strcat(buf, buf2);
+        comparisonColorEscape(buf3, stealthDelta, false,
+                              goodColorEscape, badColorEscape, whiteColorEscape);
+        sprintf(buf2, "\n Stealth range: %s", buf3);
+        strcat(buf, buf2);
+        comparisonColorEscape(buf3, theItem->strengthRequired - (referenceItem ? referenceItem->strengthRequired : 0), false,
+                              goodColorEscape, badColorEscape, whiteColorEscape);
+        sprintf(buf2, "   Strength req: %s", buf3);
+        strcat(buf, buf2);
+        if (!((theItem->flags & ITEM_IDENTIFIED) || rogue.playbackOmniscience)) {
+            strcat(buf, "\n Assumes no hidden armor properties.");
+        }
+        strcat(buf, "\n\n");
+    } else if (theItem->category & RING) {
+        boolean knownRing = ((theItem->flags & ITEM_IDENTIFIED) && ringTable[theItem->kind].identified) || rogue.playbackOmniscience;
+
+        strcat(buf, "COMPARISON\n");
+        if (theItem->flags & ITEM_EQUIPPED) {
+            strcat(buf, " This ring is currently worn.");
+        } else if (!rogue.ringLeft || !rogue.ringRight) {
+            strcat(buf, " An open ring slot is available.");
+        } else {
+            itemName(rogue.ringLeft, referenceName, false, false, NULL);
+            upperCase(referenceName);
+            sprintf(buf2, " Left slot: %s", referenceName);
+            strcat(buf, buf2);
+            itemName(rogue.ringRight, referenceName, false, false, NULL);
+            upperCase(referenceName);
+            sprintf(buf2, "\n Right slot: %s", referenceName);
+            strcat(buf, buf2);
+        }
+        if (knownRing) {
+            comparisonColorEscape(buf3, effectiveRingEnchant(theItem), true,
+                                  goodColorEscape, badColorEscape, whiteColorEscape);
+            sprintf(buf2, "\n Enchantment: %s", buf3);
+            strcat(buf, buf2);
+        } else {
+            strcat(buf, "\n Effect and enchantment unknown.");
+        }
+        strcat(buf, "\n\n");
+    }
+}
+
 /// @brief Checks if there are any acidic monsters in a monster class
 /// @param classID The monster class
 /// @return True if the monster class has an acidic monster
@@ -1916,6 +2059,7 @@ void itemDetails(char *buf, item *theItem) {
     }
     encodeMessageColor(buf, strlen(buf), &white);
     strcat(buf, "\n\n");
+    appendItemComparison(buf, theItem, goodColorEscape, badColorEscape, whiteColorEscape);
 
     enchant = netEnchant(theItem);
 
@@ -2773,8 +2917,10 @@ static void drawInventoryPanel(screenDisplayBuffer *dbuf, short x, short y, shor
     color borderColor = interfaceBoxColor;
     color titleColor = itemMessageColor;
 
-    applyColorAverage(&panelColor, &black, 12);
-    applyColorAugment(&borderColor, &white, 16);
+    applyColorAverage(&panelColor, &black, 10);
+    applyColorAverage(&borderColor, &black, 2);
+    applyColorAugment(&borderColor, &white, 9);
+    applyColorAugment(&titleColor, &white, 10);
 
     for (i = x; i < x + width; i++) {
         for (j = y; j < y + height; j++) {
@@ -2784,7 +2930,7 @@ static void drawInventoryPanel(screenDisplayBuffer *dbuf, short x, short y, shor
                 continue;
             }
 
-            cellColor = (i == x || j == y || j == y + height - 1) ? &borderColor : &panelColor;
+            cellColor = (i == x || i == x + width - 1 || j == y || j == y + height - 1) ? &borderColor : &panelColor;
             plotCharToBuffer(' ', (windowpos){ i, j }, cellColor, cellColor, dbuf);
             dbuf->cells[i][j].opacity = 100;
         }
@@ -2793,13 +2939,33 @@ static void drawInventoryPanel(screenDisplayBuffer *dbuf, short x, short y, shor
     printString("Inventory", x + 2, y, &titleColor, &borderColor, dbuf);
 }
 
+static void drawInventorySectionHeader(screenDisplayBuffer *dbuf, short x, short y, short width, const char *title) {
+    short i, titleX;
+    color headerColor = interfaceButtonColor;
+    color textColor = itemMessageColor;
+
+    applyColorAverage(&headerColor, &black, 22);
+    applyColorAugment(&headerColor, &white, 3);
+    applyColorAugment(&textColor, &white, 14);
+
+    for (i = x; i < x + width && i < COLS; i++) {
+        if (locIsInWindow((windowpos){ i, y })) {
+            plotCharToBuffer(' ', (windowpos){ i, y }, &headerColor, &headerColor, dbuf);
+            dbuf->cells[i][y].opacity = 100;
+        }
+    }
+    titleX = x + max(1, (width - strLenWithoutEscapes(title)) / 2);
+    printString(title, titleX, y, &textColor, &headerColor, dbuf);
+}
+
 char displayInventory(unsigned short categoryMask,
                       unsigned long requiredFlags,
                       unsigned long forbiddenFlags,
                       boolean waitForAcknowledge,
                       boolean includeButtons) {
     item *theItem;
-    short i, j, m, maxLength = 0, itemNumber, itemCount, equippedItemCount;
+    short i, j, m, maxLength = 0, itemNumber, itemCount, equippedItemCount, inventoryHeaderRows;
+    short inventoryContentRows, inventoryPanelX, inventoryPanelY, inventoryPanelWidth;
     short extraLineCount = 0;
     item *itemList[DROWS];
     char buf[COLS*3];
@@ -2809,7 +2975,7 @@ char displayInventory(unsigned short categoryMask,
     short highlightItemLine, itemSpaceRemaining;
     brogueButton buttons[50] = {{{0}}};
     short actionKey = -1;
-    color darkItemColor, inventoryRowColor, inventoryDisabledRowColor, inventorySectionColor, inventoryMutedTextColor;
+    color darkItemColor, inventoryRowColor, inventoryDisabledRowColor, inventoryMutedTextColor;
 
     char whiteColorEscapeSequence[20],
     grayColorEscapeSequence[20],
@@ -2830,7 +2996,7 @@ char displayInventory(unsigned short categoryMask,
     whiteColorEscapeSequence[0] = '\0';
     encodeMessageColor(whiteColorEscapeSequence, 0, &white);
     inventoryMutedTextColor = white;
-    applyColorAverage(&inventoryMutedTextColor, &black, 28);
+    applyColorAverage(&inventoryMutedTextColor, &black, 22);
     grayColorEscapeSequence[0] = '\0';
     encodeMessageColor(grayColorEscapeSequence, 0, &inventoryMutedTextColor);
     yellowColorEscapeSequence[0] = '\0';
@@ -2838,11 +3004,10 @@ char displayInventory(unsigned short categoryMask,
     darkItemColor = itemColor;
     applyColorAverage(&darkItemColor, &black, 50);
     inventoryRowColor = interfaceBoxColor;
-    applyColorAverage(&inventoryRowColor, &black, 8);
+    applyColorAverage(&inventoryRowColor, &black, 12);
+    applyColorAugment(&inventoryRowColor, &white, 2);
     inventoryDisabledRowColor = interfaceBoxColor;
-    applyColorAverage(&inventoryDisabledRowColor, &black, 30);
-    inventorySectionColor = interfaceButtonColor;
-    applyColorAverage(&inventorySectionColor, &black, 35);
+    applyColorAverage(&inventoryDisabledRowColor, &black, 26);
     darkYellowColorEscapeSequence[0] = '\0';
     encodeMessageColor(darkYellowColorEscapeSequence, 0, &darkItemColor);
     goodColorEscapeSequence[0] = '\0';
@@ -2898,12 +3063,15 @@ char displayInventory(unsigned short categoryMask,
         }
     }
 
+    inventoryHeaderRows = equippedItemCount ? 2 : 1;
+
     // Initialize the buttons:
     for (i=0; i < max(MAX_PACK_ITEMS, ROWS); i++) {
-        buttons[i].y = mapToWindowY(i + (equippedItemCount && i >= equippedItemCount ? 1 : 0));
+        buttons[i].y = mapToWindowY(i + 1 + (equippedItemCount && i >= equippedItemCount ? 1 : 0));
         buttons[i].buttonColor = inventoryDisabledRowColor;
         buttons[i].opacity = 100;
         buttons[i].flags |= B_DRAW;
+        buttons[i].flags &= ~(B_GRADIENT | B_KEYPRESS_HIGHLIGHT);
     }
     // Now prepare the buttons.
     const char closeParen = KEYBOARD_LABELS ? ')' : ' ';
@@ -2954,7 +3122,7 @@ char displayInventory(unsigned short categoryMask,
                     (buttons[i].flags & B_HOVER_ENABLED) ? whiteColorEscapeSequence : grayColorEscapeSequence,
                     buf,
                     grayColorEscapeSequence,
-                    (theItem->flags & ITEM_EQUIPPED ? ((theItem->category & WEAPON) ? " (in hand) " : " (worn) ") : ""));
+                    (theItem->flags & ITEM_EQUIPPED ? ((theItem->category & WEAPON) ? " [in hand] " : " [worn] ") : ""));
             buttons[i].symbol[1] = theItem->displayChar;
         } else {
             sprintf(buttons[i].text, " %c%c %s%s* %s%s%s%s", // The '*' is the item character, e.g. ':' for food.
@@ -2965,7 +3133,7 @@ char displayInventory(unsigned short categoryMask,
                     (buttons[i].flags & B_HOVER_ENABLED) ? whiteColorEscapeSequence : grayColorEscapeSequence,
                     buf,
                     grayColorEscapeSequence,
-                    (theItem->flags & ITEM_EQUIPPED ? ((theItem->category & WEAPON) ? " (in hand) " : " (worn) ") : ""));
+                    (theItem->flags & ITEM_EQUIPPED ? ((theItem->category & WEAPON) ? " [in hand] " : " [worn] ") : ""));
             buttons[i].symbol[0] = theItem->displayChar;
         }
 
@@ -2999,6 +3167,7 @@ char displayInventory(unsigned short categoryMask,
                     (magicDetected ? "  " : ""));
         }
         maxLength = max(maxLength, (strLenWithoutEscapes(buttons[itemNumber + extraLineCount].text)));
+        buttons[itemNumber + extraLineCount].y = mapToWindowY(itemNumber + inventoryHeaderRows + extraLineCount);
         extraLineCount++;
 
         sprintf(buttons[itemNumber + extraLineCount].text,
@@ -3006,23 +3175,26 @@ char displayInventory(unsigned short categoryMask,
                 grayColorEscapeSequence,
                 (magicDetected ? "  " : ""));
         maxLength = max(maxLength, (strLenWithoutEscapes(buttons[itemNumber + extraLineCount].text)));
-        extraLineCount++;
-    }
-    if (equippedItemCount) {
-        // Add a separator button to fill in the blank line between equipped and unequipped items.
-        sprintf(buttons[itemNumber + extraLineCount].text, "%s%s    Pack",
-                grayColorEscapeSequence,
-                (magicDetected ? "  " : ""));
-        buttons[itemNumber + extraLineCount].y = mapToWindowY(equippedItemCount);
-        buttons[itemNumber + extraLineCount].buttonColor = inventorySectionColor;
+        buttons[itemNumber + extraLineCount].y = mapToWindowY(itemNumber + inventoryHeaderRows + extraLineCount);
         extraLineCount++;
     }
 
+    inventoryContentRows = itemNumber + inventoryHeaderRows + extraLineCount;
+    inventoryPanelX = max(0, COLS - maxLength - 3);
+    inventoryPanelY = mapToWindowY(0) - 1;
+    inventoryPanelWidth = min(COLS - inventoryPanelX, maxLength + 3);
     drawInventoryPanel(&dbuf,
-                       max(0, COLS - maxLength - 1),
-                       mapToWindowY(0) - 1,
-                       min(COLS, maxLength + 1),
-                       min(ROWS - (mapToWindowY(0) - 1), itemNumber + extraLineCount + 2));
+                       inventoryPanelX,
+                       inventoryPanelY,
+                       inventoryPanelWidth,
+                       min(ROWS - inventoryPanelY, inventoryContentRows + 2));
+
+    if (equippedItemCount) {
+        drawInventorySectionHeader(&dbuf, COLS - maxLength, mapToWindowY(0), maxLength, "EQUIPPED");
+        drawInventorySectionHeader(&dbuf, COLS - maxLength, mapToWindowY(equippedItemCount + 1), maxLength, "PACK");
+    } else {
+        drawInventorySectionHeader(&dbuf, COLS - maxLength, mapToWindowY(0), maxLength, "PACK");
+    }
 
     for (i=0; i < itemNumber + extraLineCount; i++) {
 
@@ -3031,7 +3203,7 @@ char displayInventory(unsigned short categoryMask,
 
         // Pad the button label with space, so the button reaches to the right edge of the screen.
         m = strlen(buttons[i].text);
-        for (j=buttons[i].x + strLenWithoutEscapes(buttons[i].text); j < COLS; j++) {
+        for (j=buttons[i].x + strLenWithoutEscapes(buttons[i].text); j < COLS - 1; j++) {
             buttons[i].text[m] = ' ';
             m++;
         }
@@ -3067,7 +3239,7 @@ char displayInventory(unsigned short categoryMask,
                                             COLS - maxLength,
                                             mapToWindowY(0),
                                             maxLength,
-                                            itemNumber + extraLineCount,
+                                            inventoryContentRows,
                                             &theEvent);
         if (highlightItemLine == itemNumber + extraLineCount + 0) {
             // Up key

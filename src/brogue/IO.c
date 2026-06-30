@@ -33,6 +33,8 @@
 #define CURSOR_PATH_KEYBOARD_INTENSITY  74
 #define CURSOR_HOVER_DISTANT_INTENSITY  70
 #define CURSOR_HOVER_NEAR_INTENSITY     100
+#define CURSOR_HOVER_FILL_NEAR          28
+#define CURSOR_HOVER_FILL_DISTANT       18
 #define TEXT_BOX_PADDING                1
 #define TEXT_BOX_BUTTON_GAP             1
 #define TEXT_BOX_BORDER_AUGMENT         6
@@ -112,12 +114,44 @@ static short cursorPathIntensity(void) {
     return rogue.cursorMode ? CURSOR_PATH_KEYBOARD_INTENSITY : CURSOR_PATH_HOVER_INTENSITY;
 }
 
+static const color *cursorHoverColorForTarget(boolean direct, creature *monst, item *theItem, boolean terrain) {
+    if (monst && monst != &player) {
+        return &badMessageColor;
+    }
+    if (theItem) {
+        return &itemMessageColor;
+    }
+    if (terrain) {
+        return &flavorTextColor;
+    }
+    return direct ? &white : &teal;
+}
+
+static void hiliteCursorCell(short x, short y, const color *hiliteColor, short hiliteStrength, boolean direct) {
+    enum displayGlyph displayChar;
+    color foreColor, backColor, fillColor;
+
+    assureCosmeticRNG;
+
+    getCellAppearance((pos){ x, y }, &displayChar, &foreColor, &backColor);
+    fillColor = *hiliteColor;
+    applyColorAverage(&fillColor, &interfaceBoxColor, direct ? 18 : 32);
+    applyColorAverage(&backColor, &fillColor, direct ? CURSOR_HOVER_FILL_NEAR : CURSOR_HOVER_FILL_DISTANT);
+    applyColorAugment(&foreColor, hiliteColor, hiliteStrength);
+    applyColorAugment(&backColor, hiliteColor, hiliteStrength / 3);
+    separateColors(&foreColor, &backColor);
+    plotCharWithColor(displayChar, mapToWindow((pos){ x, y }), &foreColor, &backColor);
+
+    restoreRNG;
+}
+
 static color sidebarBackColor(boolean dim, boolean highlight) {
     color backColor = interfaceBoxColor;
 
     applyColorAverage(&backColor, &black, dim ? 42 : 18);
     if (highlight) {
-        applyColorAverage(&backColor, &buttonHoverColor, 24);
+        applyColorAverage(&backColor, &buttonHoverColor, 18);
+        applyColorAverage(&backColor, &black, 8);
     }
     return backColor;
 }
@@ -127,14 +161,18 @@ static color sidebarSectionColor(boolean highlight) {
 
     applyColorAverage(&backColor, &black, 34);
     if (highlight) {
-        applyColorAverage(&backColor, &buttonHoverColor, 30);
+        applyColorAverage(&backColor, &buttonHoverColor, 24);
+        applyColorAverage(&backColor, &black, 6);
     }
     return backColor;
 }
 
+static void drawChromeDividerCell(short y);
+
 static void clearSidebarLine(short y, const color *backColor) {
     if (y >= 0 && y < ROWS) {
         printString("                    ", 0, y, &white, backColor, 0);
+        drawChromeDividerCell(y);
     }
 }
 
@@ -142,9 +180,9 @@ static void highlightSidebarBlock(short y1, short y2) {
     short i, j, highlightStrength;
 
     for (i = 0; i < SIDEBAR_WIDTH; i++) {
-        highlightStrength = 10 + smoothHiliteGradient(i, SIDEBAR_WIDTH - 1) / 4;
+        highlightStrength = 4 + smoothHiliteGradient(i, SIDEBAR_WIDTH - 1) / 14;
         for (j = y1; j < y2 && j < ROWS - 1; j++) {
-            highlightScreenCell(i, j, &white, highlightStrength);
+            highlightScreenCell(i, j, &buttonHoverColor, highlightStrength);
         }
     }
 }
@@ -161,9 +199,10 @@ static color messageBackColor(short age, boolean active) {
 
 static color messageArchiveBackColor(short lineFromBottom, short height) {
     color backColor = interfaceBoxColor;
-    short fade = height <= 1 ? 0 : 18 * lineFromBottom / (height - 1);
 
-    applyColorAverage(&backColor, &black, 16 + fade);
+    (void) lineFromBottom;
+    (void) height;
+    applyColorAverage(&backColor, &black, 16);
     return backColor;
 }
 
@@ -181,25 +220,39 @@ static color messageArchiveBorderColor(void) {
     return borderColor;
 }
 
-static color messageArchiveRowColor(short row, short height, boolean newest) {
-    color backColor = messageArchiveBackColor(height - row - 1, height);
+static color chromeDividerColor(void) {
+    color dividerColor = interfaceBoxColor;
 
-    applyColorAverage(&backColor, &black, row % 2 ? 4 : 12);
-    if (newest) {
-        applyColorAverage(&backColor, &buttonHoverColor, 10);
+    applyColorAverage(&dividerColor, &black, 6);
+    applyColorAugment(&dividerColor, &white, 4);
+    return dividerColor;
+}
+
+static void drawChromeDividerCell(short y) {
+    color dividerColor = chromeDividerColor();
+
+    if (y >= 0 && y < ROWS) {
+        plotCharWithColor(' ', (windowpos){ STAT_BAR_WIDTH, y }, &dividerColor, &dividerColor);
     }
-    return backColor;
+}
+
+static color modalBorderColor(void) {
+    return messageArchiveBorderColor();
+}
+
+static color messageArchiveRowColor(short row, short height, boolean newest) {
+    (void) row;
+    (void) newest;
+    return messageArchiveBackColor(0, height);
 }
 
 static void drawMessageLineBackground(short y, const color *backColor) {
     short j;
-    color separatorColor = *backColor;
 
     for (j = 0; j < DCOLS; j++) {
         plotCharWithColor(' ', (windowpos){ mapToWindowX(j), y }, backColor, backColor);
     }
-    applyColorAugment(&separatorColor, &white, y == MESSAGE_LINES - 1 ? 9 : 4);
-    plotCharWithColor(' ', (windowpos){ mapToWindowX(0) - 1, y }, &separatorColor, &separatorColor);
+    drawChromeDividerCell(y);
 }
 
 static color referenceScreenBackColor(void) {
@@ -722,7 +775,7 @@ static color bottomBarActionColor(void) {
 static color bottomBarToolColor(void) {
     color buttonColor = interfaceButtonColor;
 
-    applyColorAverage(&buttonColor, &darkPurple, 20);
+    applyColorAverage(&buttonColor, &buttonHoverColor, 18);
     applyColorAverage(&buttonColor, &black, 6);
     return buttonColor;
 }
@@ -974,19 +1027,28 @@ void mainInputLoop() {
             }
 
             if (isPosInMap(rogue.cursorLoc)) {
+                boolean cursorHasInspectableTerrain;
+                boolean cursorCanInspect = playerCanSeeOrSense(rogue.cursorLoc.x, rogue.cursorLoc.y);
+                const color *cursorColor;
+
                 cursorIsDirect = (steps <= 0
                                   || posEq(path[steps-1], rogue.cursorLoc)
                                   || (!playingBack && distanceBetween(player.loc, rogue.cursorLoc) <= 1));
-                hiliteCell(rogue.cursorLoc.x,
-                           rogue.cursorLoc.y,
-                           cursorIsDirect ? &white : &teal,
-                           cursorIsDirect ? CURSOR_HOVER_NEAR_INTENSITY : CURSOR_HOVER_DISTANT_INTENSITY,
-                           true);
+                monst = monsterAtLoc(rogue.cursorLoc);
+                theItem = itemAtLoc(rogue.cursorLoc);
+                cursorHasInspectableTerrain = cellHasTMFlag(rogue.cursorLoc, TM_LIST_IN_SIDEBAR) && cursorCanInspect;
+                cursorColor = cursorHoverColorForTarget(cursorIsDirect,
+                                                        (monst != NULL && (canSeeMonster(monst) || rogue.playbackOmniscience)) ? monst : NULL,
+                                                        (theItem != NULL && cursorCanInspect) ? theItem : NULL,
+                                                        cursorHasInspectableTerrain);
+                hiliteCursorCell(rogue.cursorLoc.x,
+                                 rogue.cursorLoc.y,
+                                 cursorColor,
+                                 cursorIsDirect ? CURSOR_HOVER_NEAR_INTENSITY : CURSOR_HOVER_DISTANT_INTENSITY,
+                                 cursorIsDirect);
 
                 oldTargetLoc = rogue.cursorLoc;
 
-                monst = monsterAtLoc(rogue.cursorLoc);
-                theItem = itemAtLoc(rogue.cursorLoc);
                 if (monst != NULL && (canSeeMonster(monst) || rogue.playbackOmniscience)) {
                     rogue.playbackMode = playingBack;
                     refreshSideBar(rogue.cursorLoc.x, rogue.cursorLoc.y, false);
@@ -3721,7 +3783,7 @@ static void drawMessageArchive(char messages[MESSAGE_ARCHIVE_LINES][COLS*2], sho
     clearDisplayBuffer(&dbuf);
 
     panelHeight = min(ROWS, height + 2);
-    panelColor = referenceScreenBackColor();
+    panelColor = messageArchiveBackColor(0, height);
     chromeColor = messageArchiveChromeColor();
     borderColor = messageArchiveBorderColor();
 
@@ -3941,6 +4003,13 @@ void messageWithColor(const char *msg, const color *theColor, unsigned long flag
 void flavorMessage(const char *msg) {
     short i;
     char text[COLS*20];
+    short labelWidth = 8;
+    short startX = mapToWindowX(0);
+    short textX = startX + labelWidth;
+    color backColor = interfaceBoxColor;
+    color labelBackColor = interfaceButtonColor;
+    color labelTextColor = itemMessageColor;
+    color textColor = flavorTextColor;
 
     for (i=0; i < COLS*2 && msg[i] != '\0'; i++) {
         text[i] = msg[i];
@@ -3950,10 +4019,16 @@ void flavorMessage(const char *msg) {
     for(i=0; text[i] == COLOR_ESCAPE; i+=4);
     upperCase(&(text[i]));
 
-    printString(text, mapToWindowX(0), ROWS - 2, &flavorTextColor, &black, 0);
-    for (i = strLenWithoutEscapes(text); i < DCOLS; i++) {
-        plotCharWithColor(' ', (windowpos) { mapToWindowX(i), ROWS - 2 }, &black, &black);
-    }
+    applyColorAverage(&backColor, &black, 12);
+    applyColorAverage(&labelBackColor, &black, 8);
+    applyColorAugment(&labelBackColor, &white, 3);
+    applyColorAugment(&labelTextColor, &white, 10);
+    applyColorAugment(&textColor, &white, 14);
+
+    drawChromePanel(startX, ROWS - 2, DCOLS, 1, &backColor);
+    drawChromePanel(startX, ROWS - 2, labelWidth, 1, &labelBackColor);
+    printString(" LOOK ", startX + 1, ROWS - 2, &labelTextColor, &labelBackColor, 0);
+    printString(text, textX, ROWS - 2, &textColor, &backColor, 0);
 }
 
 // Insert or collapse a new message into the archive and redraw the recent
@@ -4330,7 +4405,7 @@ void refreshSideBar(short focusX, short focusY, boolean focusedEntityMustGoFirst
         printString("    PLAYBACK MODE   ", 0, printY++, &itemMessageColor, &sidebarHeaderBack, 0);
         if (rogue.howManyTurns > 0) {
             sprintf(buf, "Turn %li/%li", rogue.playerTurnNumber, rogue.howManyTurns);
-            printProgressBar(0, printY++, buf, rogue.playerTurnNumber, rogue.howManyTurns, &darkPurple, false);
+            printProgressBar(0, printY++, buf, rogue.playerTurnNumber, rogue.howManyTurns, &buttonHoverColor, false);
         }
         if (rogue.playbackOOS) {
             printString("    [OUT OF SYNC]   ", 0, printY++, &badMessageColor, &sidebarBack, 0);
@@ -4445,6 +4520,9 @@ void refreshSideBar(short focusX, short focusY, boolean focusedEntityMustGoFirst
     for (i=0; i<displayEntityCount && printY < ROWS - 1; i++) { // Bottom line is reserved for the depth.
         nextSection = sidebarSectionForEntity(entityType[i], entityList[i]);
         if (nextSection != currentSection) {
+            if (currentSection != SIDEBAR_SECTION_NONE && printY < ROWS - 1) {
+                clearSidebarLine(printY++, &sidebarBack);
+            }
             printY = printSidebarSectionHeader(printY, nextSection);
             currentSection = nextSection;
             if (printY >= ROWS - 1) {
@@ -5143,7 +5221,7 @@ short printMonsterInfo(creature *monst, short y, boolean dim, boolean highlight)
             applyColorAugment(&monstForeColor, &black, 100);
             applyColorAugment(&monstBackColor, &black, 100);
         }
-        plotCharWithColor(monstChar, (windowpos){ 0, y }, &monstForeColor, &monstBackColor);
+        plotCharWithColor(monstChar, (windowpos){ 0, y }, &monstForeColor, &sectionBackColor);
         if(monst->carriedItem) {
             plotCharWithColor(monst->carriedItem->displayChar, (windowpos) { 1, y }, &itemColor, &sectionBackColor);
         }
@@ -5425,7 +5503,7 @@ short printItemInfo(item *theItem, short y, boolean dim, boolean highlight) {
             applyColorAugment(&itemBackColor, &black, 100);
         }
         clearSidebarLine(y, &sectionBackColor);
-        plotCharWithColor(itemChar, (windowpos){ 0, y }, &itemForeColor, &itemBackColor);
+        plotCharWithColor(itemChar, (windowpos){ 0, y }, &itemForeColor, &sectionBackColor);
         printString(":                  ", 1, y, (dim ? &gray : &white), &sectionBackColor, 0);
         if (rogue.playbackOmniscience || !player.status[STATUS_HALLUCINATING]) {
             itemName(theItem, name, true, true, (dim ? &gray : &white));
@@ -5443,7 +5521,7 @@ short printItemInfo(item *theItem, short y, boolean dim, boolean highlight) {
     if (highlight) {
         highlightSidebarBlock(initialY, min(y + 1, ROWS - 1));
     }
-    y += 2;
+    y++;
 
     restoreRNG;
     return y;
@@ -5489,7 +5567,7 @@ short printTerrainInfo(short x, short y, short py, const char *description, bool
             applyColorAugment(&displayBackColor, &black, 100);
         }
         clearSidebarLine(py, &sectionBackColor);
-        plotCharWithColor(displayChar, (windowpos){ 0, py }, &foreColor, &displayBackColor);
+        plotCharWithColor(displayChar, (windowpos){ 0, py }, &foreColor, &sectionBackColor);
         printString(":                  ", 1, py, (dim ? &gray : &white), &sectionBackColor, 0);
         strcpy(name, description);
         upperCase(name);
@@ -5507,7 +5585,7 @@ short printTerrainInfo(short x, short y, short py, const char *description, bool
     if (highlight) {
         highlightSidebarBlock(initialY, min(py + 1, ROWS - 1));
     }
-    py += 2;
+    py++;
 
     restoreRNG;
     return py;
@@ -5554,20 +5632,20 @@ void rectangularShading(short x, short y, short width, short height,
 static void drawTextBoxPanel(short x, short y, short width, short height, const color *backColor) {
     short i, j;
     color fillColor = *backColor;
-    color borderColor = *backColor;
-
-    applyColorAugment(&borderColor, &white, TEXT_BOX_BORDER_AUGMENT);
+    color borderColor = modalBorderColor();
 
     for (i = x; i < x + width; i++) {
         for (j = y; j < y + height; j++) {
+            color *cellColor;
+
             if (!locIsInWindow((windowpos){ i, j })) {
                 continue;
             }
 
-            color *cellColor = (i == x
-                                || i == x + width - 1
-                                || j == y
-                                || j == y + height - 1) ? &borderColor : &fillColor;
+            cellColor = (i == x
+                         || i == x + width - 1
+                         || j == y
+                         || j == y + height - 1) ? &borderColor : &fillColor;
             plotCharWithColor(' ', (windowpos){ i, j }, cellColor, cellColor);
         }
     }
@@ -5662,7 +5740,11 @@ short printTextBox(char *textBuf, short x, short y, short width,
     panelHeight = min(ROWS - panelY, lineCount + padLines + 2 * TEXT_BOX_PADDING - (panelY - (y2 - TEXT_BOX_PADDING)));
 
     drawTextBoxPanel(panelX, panelY, panelWidth, panelHeight, &panelBackColor);
-    printStringWithWrapping(textBuf, x2, y2, width, foreColor, &panelBackColor, NULL);
+    if (lineCount == 1 && strLenWithoutEscapes(textBuf) <= width) {
+        printString(textBuf, x2 + (width - strLenWithoutEscapes(textBuf)) / 2, y2, foreColor, &panelBackColor, NULL);
+    } else {
+        printStringWithWrapping(textBuf, x2, y2, width, foreColor, &panelBackColor, NULL);
+    }
 
     if (buttonCount > 0) {
         return buttonInputLoop(buttons, buttonCount, x2, y2, width, by - y2 + 1 + padLines, NULL);

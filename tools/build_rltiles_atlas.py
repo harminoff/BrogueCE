@@ -21,6 +21,7 @@ GRAPHICS_INDEX_OFFSET = 126
 CACHE_SIZE_BYTES = ATLAS_ROWS * ATLAS_COLS * 2 * 64 * 3
 RLTILES_ASCII_BG = (71, 108, 108)
 TERRAIN_VARIANT_START = 24 * ATLAS_COLS
+CHASM_SOURCE_TILE_INDEX = 1434
 
 TERRAIN_VARIANTS = {
     "floor": [
@@ -204,6 +205,49 @@ def paste_tile(atlas: Image.Image, source_tile: Image.Image, target_index: int, 
     atlas.alpha_composite(target, (atlas_x, atlas_y))
 
 
+def remove_player_shadow(tile: Image.Image) -> Image.Image:
+    tile = tile.convert("RGBA")
+    pixels = tile.load()
+    width, height = tile.size
+    center = (width - 1) / 2
+    shadow_top = round(height * 0.68)
+    shadow_bottom = round(height * 0.94)
+
+    for y in range(shadow_top, shadow_bottom):
+        for x in range(width):
+            red, green, blue, alpha = pixels[x, y]
+            if alpha == 0:
+                continue
+
+            brightness = max(red, green, blue)
+            saturation = max(red, green, blue) - min(red, green, blue)
+            right_cast_shadow = x > center + width * 0.23
+            if brightness <= 90 and saturation <= 12 and right_cast_shadow:
+                pixels[x, y] = (red, green, blue, 0)
+
+    return tile
+
+
+def make_chasm_depth_tile(source_tile: Image.Image) -> Image.Image:
+    tile = source_tile.convert("RGBA")
+    pixels = tile.load()
+    width, height = tile.size
+
+    for y in range(height):
+        for x in range(width):
+            red, green, blue, alpha = pixels[x, y]
+            luminance = int(0.2126 * red + 0.7152 * green + 0.0722 * blue)
+            noise = ((x * 37 + y * 53 + x * y * 11) & 15) - 7
+            pixels[x, y] = (
+                max(0, min(24, round(luminance * 0.16) + noise // 5)),
+                max(0, min(28, round(luminance * 0.18) + noise // 5)),
+                max(8, min(42, round(luminance * 0.26) + noise // 4)),
+                alpha,
+            )
+
+    return tile
+
+
 def font_symbol_for_index(index: int, font_config: dict[str, Any]) -> str:
     special = font_config.get("special_symbols", {})
     key = f"0x{index:02x}"
@@ -295,18 +339,27 @@ def build_graphic_atlas(
 
         rltiles_name = mapping[glyph_name]
         source_index = rltiles_lookup[rltiles_name]
+        generated_source_type = None
+        if glyph_name == "G_CHASM":
+            source_index = CHASM_SOURCE_TILE_INDEX
+            rltiles_name = str(rltiles_names[source_index])
+            generated_source_type = "generated_chasm_depth"
         source_x = (source_index % rltiles_width) * rltiles_size
         source_y = (source_index // rltiles_width) * rltiles_size
         source_tile = rltiles.crop((source_x, source_y, source_x + rltiles_size, source_y + rltiles_size))
         if args.tintable:
             source_tile = make_tintable(source_tile)
+        if glyph_name == "G_CHASM":
+            source_tile = make_chasm_depth_tile(source_tile)
+        if glyph_name == "G_PLAYER":
+            source_tile = remove_player_shadow(source_tile)
         paste_tile(atlas, source_tile, target_index, fill_cell=glyph_name in FILL_GLYPHS)
         entries.append({
             "atlas_index": target_index,
             "role": "game",
             "brogue_glyph": glyph_name,
             "brogue_glyph_value": glyph_value,
-            "source_type": "rltiles_2d",
+            "source_type": generated_source_type or "rltiles_2d",
             "source": args.rltiles_png.as_posix(),
             "rltiles_name": rltiles_name,
             "rltiles_index": source_index,
