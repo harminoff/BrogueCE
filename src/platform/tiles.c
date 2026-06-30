@@ -850,7 +850,13 @@ static boolean screenTileHasDungeonContext(const ScreenTile *tile);
 static boolean screenTileDrawsUiOverlay(const ScreenTile *tile);
 static boolean screenTileHasDungeonVisualContent(const ScreenTile *tile);
 static boolean screenTileCanRevealFog(const ScreenTile *tile, int x, int y);
+static boolean screenTileCanReceiveVisualEffect(const ScreenTile *tile, int x, int y);
+static boolean screenTileIsFluidSurface(const ScreenTile *tile, int x, int y);
+static boolean screenTileLooksWarmFluid(const ScreenTile *tile);
+static boolean screenTileIsBogSurface(const ScreenTile *tile, int x, int y);
+static boolean screenTileIsWaterSurface(const ScreenTile *tile, int x, int y);
 static boolean screenTileIsChasm(const ScreenTile *tile, int x, int y);
+static LightHaloSpec lightHaloSpecForTile(const ScreenTile *tile, int x, int y);
 static Uint8 fogAlphaForReveal(short fogStatus);
 static int wallEdgeBleedPercentForReveal(short fogStatus);
 static Uint8 chasmFogAlphaForBand(short fogStatus, int bandIndex);
@@ -942,6 +948,12 @@ static SDL_Color gpuColor(short red, short green, short blue, Uint8 alpha) {
 }
 
 
+static SDL_Color gpuByteColor(Uint8 red, Uint8 green, Uint8 blue, Uint8 alpha) {
+    SDL_Color color = { red, green, blue, alpha };
+    return color;
+}
+
+
 static GPU_Rect gpuScreenCellRect(int x, int y, int outputWidth, int outputHeight) {
     GPU_Rect rect;
     rect.x = (float)(x * outputWidth / COLS);
@@ -960,6 +972,157 @@ static GPU_Rect gpuRectFromSdlRect(SDL_Rect rect) {
         (float)rect.h
     };
     return gpuRect;
+}
+
+
+static void renderGpuFluidShimmer(GPU_Target *target, int outputWidth, int outputHeight, Uint32 nowMs) {
+    static const int dirs[4][2] = {
+        { 0, -1 },
+        { 1,  0 },
+        { 0,  1 },
+        { -1, 0 }
+    };
+
+    GPU_SetShapeBlendMode(GPU_BLEND_NORMAL);
+    GPU_SetShapeBlending(true);
+
+    for (int x = STAT_BAR_WIDTH + 1; x < STAT_BAR_WIDTH + 1 + DCOLS; x++) {
+        for (int y = MESSAGE_LINES; y < MESSAGE_LINES + DROWS; y++) {
+            ScreenTile *tile = &screenTiles[y][x];
+            if (!screenTileCanReceiveVisualEffect(tile, x, y)
+                || !screenTileIsFluidSurface(tile, x, y)) {
+                continue;
+            }
+
+            GPU_Rect rect = gpuScreenCellRect(x, y, outputWidth, outputHeight);
+            if (rect.w <= 0 || rect.h <= 0) {
+                continue;
+            }
+
+            boolean warmFluid = screenTileLooksWarmFluid(tile);
+            boolean bogFluid = screenTileIsBogSurface(tile, x, y);
+            boolean waterFluid = screenTileIsWaterSurface(tile, x, y);
+            Uint8 red = warmFluid ? 255 : (bogFluid ? 76 : 34);
+            Uint8 green = warmFluid ? 98 : (bogFluid ? 128 : 188);
+            Uint8 blue = warmFluid ? 30 : (bogFluid ? 104 : 226);
+            double phase = (sin(nowMs * 0.005 + tile->mapX * 0.83 + tile->mapY * 0.47) + 1.0) * 0.5;
+            Uint8 washAlpha = waterFluid
+                ? WATER_MOTION_WASH_ALPHA + (Uint8)round(phase * 5)
+                : FLUID_SHIMMER_ALPHA_BASE + (Uint8)round(phase * 4);
+            Uint8 waveAlpha = waterFluid
+                ? WATER_MOTION_RIPPLE_ALPHA + (Uint8)round(phase * 12)
+                : FLUID_SHIMMER_ALPHA_WAVE + (Uint8)round(phase * 10);
+
+            GPU_RectangleFilled2(target, rect, gpuByteColor(red, green, blue, washAlpha));
+
+            GPU_Rect wave = rect;
+            wave.h = max(1, rect.h / (waterFluid ? 7 : 5));
+            wave.y += max(0, min(rect.h - wave.h, (int)round((rect.h - wave.h) * phase)));
+            GPU_RectangleFilled2(target, wave,
+                gpuByteColor(min(255, red + 28), min(255, green + 28), min(255, blue + 28), waveAlpha));
+
+            if (!waterFluid) {
+                continue;
+            }
+
+            double crossPhase = (sin(nowMs * 0.0035 + tile->mapX * 0.29 - tile->mapY * 0.71) + 1.0) * 0.5;
+            GPU_Rect crossWave = rect;
+            crossWave.h = max(1, rect.h / 9);
+            crossWave.y += max(0, min(rect.h - crossWave.h, (int)round((rect.h - crossWave.h) * crossPhase)));
+            GPU_RectangleFilled2(target, crossWave, gpuByteColor(78, 210, 248, (Uint8)round(waveAlpha * 0.65)));
+
+            double verticalPhase = (sin(nowMs * 0.004 + tile->mapX * 0.61 + tile->mapY * 0.23) + 1.0) * 0.5;
+            GPU_Rect verticalWave = rect;
+            verticalWave.w = max(1, rect.w / 9);
+            verticalWave.x += max(0, min(rect.w - verticalWave.w, (int)round((rect.w - verticalWave.w) * verticalPhase)));
+            GPU_RectangleFilled2(target, verticalWave, gpuByteColor(14, 118, 220, (Uint8)round(waveAlpha * 0.35)));
+
+            for (int i = 0; i < 4; i++) {
+                int neighborX = x + dirs[i][0];
+                int neighborY = y + dirs[i][1];
+                boolean neighborIsWater = false;
+                if (screenCellIsDungeonMap(neighborX, neighborY)) {
+                    ScreenTile *neighbor = &screenTiles[neighborY][neighborX];
+                    neighborIsWater = screenTileCanReceiveVisualEffect(neighbor, neighborX, neighborY)
+                        && screenTileIsWaterSurface(neighbor, neighborX, neighborY);
+                }
+                if (neighborIsWater) {
+                    continue;
+                }
+
+                GPU_Rect edge = rect;
+                int bandX = max(1, rect.w / 7);
+                int bandY = max(1, rect.h / 7);
+                if (dirs[i][0] < 0) {
+                    edge.w = bandX;
+                } else if (dirs[i][0] > 0) {
+                    edge.x += rect.w - bandX;
+                    edge.w = bandX;
+                } else if (dirs[i][1] < 0) {
+                    edge.h = bandY;
+                } else {
+                    edge.y += rect.h - bandY;
+                    edge.h = bandY;
+                }
+
+                Uint8 edgeAlpha = (Uint8)round((WATER_MOTION_EDGE_ALPHA + 10 * phase) * 0.75);
+                GPU_RectangleFilled2(target, edge, gpuByteColor(104, 225, 255, edgeAlpha));
+            }
+        }
+    }
+}
+
+
+static void renderGpuLightHalos(GPU_Target *target, int outputWidth, int outputHeight, Uint32 nowMs) {
+    GPU_SetShapeBlendMode(GPU_BLEND_NORMAL);
+    GPU_SetShapeBlending(true);
+
+    for (int sourceX = STAT_BAR_WIDTH + 1; sourceX < STAT_BAR_WIDTH + 1 + DCOLS; sourceX++) {
+        for (int sourceY = MESSAGE_LINES; sourceY < MESSAGE_LINES + DROWS; sourceY++) {
+            ScreenTile *sourceTile = &screenTiles[sourceY][sourceX];
+            if (!screenTileCanReceiveVisualEffect(sourceTile, sourceX, sourceY)) {
+                continue;
+            }
+
+            LightHaloSpec spec = lightHaloSpecForTile(sourceTile, sourceX, sourceY);
+            if (!spec.active || spec.radius == 0) {
+                continue;
+            }
+
+            double flicker = 1.0 + (spec.flicker / 100.0) * sin(nowMs * 0.012 + sourceX * 1.37 + sourceY * 0.91);
+            int radius = min(spec.radius, LIGHT_HALO_MAX_RADIUS);
+
+            for (int dy = -radius; dy <= radius; dy++) {
+                for (int dx = -radius; dx <= radius; dx++) {
+                    int targetX = sourceX + dx;
+                    int targetY = sourceY + dy;
+                    int distance = abs(dx) + abs(dy);
+                    if (distance > radius || !screenCellIsDungeonMap(targetX, targetY)) {
+                        continue;
+                    }
+
+                    ScreenTile *targetTile = &screenTiles[targetY][targetX];
+                    if (!screenTileCanReceiveVisualEffect(targetTile, targetX, targetY)
+                        || screenTileIsChasm(targetTile, targetX, targetY)) {
+                        continue;
+                    }
+
+                    double falloff = 1.0 - ((double)distance / (radius + 1));
+                    Uint8 alpha = (Uint8)min(255, max(0, round(spec.alpha * flicker * falloff)));
+                    if (alpha == 0) {
+                        continue;
+                    }
+
+                    GPU_Rect rect = gpuScreenCellRect(targetX, targetY, outputWidth, outputHeight);
+                    if (rect.w <= 0 || rect.h <= 0) {
+                        continue;
+                    }
+
+                    GPU_RectangleFilled2(target, rect, gpuByteColor(spec.red, spec.green, spec.blue, alpha));
+                }
+            }
+        }
+    }
 }
 
 
@@ -1100,6 +1263,7 @@ static void updateScreenWithSdlGpu(void) {
     if (target == NULL) return;
 
     createGpuTextures(outputWidth, outputHeight);
+    Uint32 nowMs = SDL_GetTicks();
     GPU_ClearRGB(target, 0, 0, 0);
 
     for (int step = -1; step < numTextures; step++) {
@@ -1187,7 +1351,9 @@ static void updateScreenWithSdlGpu(void) {
         }
     }
 
+    renderGpuFluidShimmer(target, outputWidth, outputHeight, nowMs);
     renderGpuFogLightOverlay(target, outputWidth, outputHeight);
+    renderGpuLightHalos(target, outputWidth, outputHeight, nowMs);
     GPU_Flip(target);
 
     for (int y = 0; y < ROWS; y++) {
