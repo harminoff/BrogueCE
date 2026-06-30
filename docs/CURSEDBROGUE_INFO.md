@@ -11,6 +11,7 @@ CursedBrogue is a visual fork of Brogue: Community Edition focused on RLTiles-st
 - Modernized popups, item details, inventory, bottom bar, help, discoveries, feats, message archive, main menu, and title treatment.
 - A local tile manager for mapping Brogue glyphs to RLTiles or custom tilemaps.
 - Windows packaging that bundles the game, SDL runtime DLLs, assets, and tile manager.
+- Vendored SDL_gpu source for the next tile renderer, with shader support verified through a smoke test.
 
 ## Tile Manager Goals
 
@@ -33,13 +34,15 @@ CursedBrogue is based on:
 
 - [Brogue: Community Edition](https://github.com/tmewett/BrogueCE)
 - [RLTiles](https://github.com/statico/rltiles)
+- [SDL_gpu](https://github.com/grimfang4/sdl-gpu)
 - The Monogram font included under `third_party/monogram`
 
-Please keep the upstream BrogueCE and RLTiles license notices when distributing builds.
+Please keep the upstream BrogueCE, RLTiles, SDL_gpu, and Monogram license notices when distributing builds.
 
 ## Compatibility Notes
 
 The current packaged release target is Windows. Source builds still use the normal BrogueCE build system with MSYS2/MinGW on Windows.
 
-The packaged tile manager can rebuild tile atlases from bundled assets and custom tilemap profiles. Rebuilding the game executable itself still requires developer tooling.
+The renderer direction is tile-first SDL_gpu/OpenGL rendering. The project is not trying to keep a parallel legacy SDL renderer once the SDL_gpu path is ready.
 
+The packaged tile manager can rebuild tile atlases from bundled assets and custom tilemap profiles. Rebuilding the game executable itself still requires developer tooling.

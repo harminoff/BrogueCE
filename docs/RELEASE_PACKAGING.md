@@ -9,9 +9,16 @@ End users should read `docs/USER_GUIDE.md` or the `USER_GUIDE.md` copied into th
 - Windows.
 - MSYS2 installed at `C:\msys64`.
 - MinGW64 GCC, SDL2, and SDL2_image installed in MSYS2.
+- MinGW64 CMake, Ninja, and pkgconf installed in MSYS2 for the vendored SDL_gpu renderer work.
 - Python with Pillow and PyInstaller available on `PATH`.
 
 The release zip produced by this script includes the runtime DLLs needed by the game. Players do not need the above tools.
+
+To rebuild the vendored SDL_gpu library and run its shader smoke test:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\tools\build-sdl-gpu.ps1 -SmokeTest
+```
 
 ## Build The Release Zip
 
@@ -65,4 +72,3 @@ Change the package folder/zip name:
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\tools\package-windows.ps1 -PackageName MyBrogueBuild
 ```
-
