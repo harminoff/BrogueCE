@@ -42,6 +42,12 @@ sources += $(addprefix src/platform/,sdl2-platform.c tiles.c)
 cflags += $(shell $(SDL_CONFIG) --cflags)
 cppflags += -DBROGUE_SDL
 libs += $(shell $(SDL_CONFIG) --libs) -lSDL2_image
+ifeq ($(SDL_GPU),YES)
+sources += $(addprefix src/platform/,sdl-gpu-renderer.c)
+cflags += -Ithird_party/sdl-gpu/include -Ithird_party/sdl-gpu/build/SDL_gpu-MINGW/include
+cppflags += -DBROGUE_SDL_GPU
+libs += -Lthird_party/sdl-gpu/build/SDL_gpu-MINGW/lib -lSDL2_gpu_s $(shell $(SDL_CONFIG) --libs) -lopengl32
+endif
 endif
 
 ifeq ($(WEBBROGUE),YES)

@@ -4,6 +4,9 @@
 #include <SDL_image.h>
 #include "platform.h"
 #include "tiles.h"
+#ifdef BROGUE_SDL_GPU
+#include "sdl-gpu-renderer.h"
+#endif
 
 #define PI  3.14159265358979323846
 
@@ -129,6 +132,9 @@ typedef struct LightHaloSpec {
 static SDL_Window *Win = NULL;      // the SDL window
 static SDL_Surface *TilesPNG;       // source PNG
 static SDL_Texture *Textures[4];    // textures used by the renderer to draw tiles
+#ifdef BROGUE_SDL_GPU
+static GPU_Image *GpuTextures[4];   // textures used by the SDL_gpu renderer to draw tiles
+#endif
 static int numTextures = 0;         // how many textures are available in `Textures`
 static int8_t tilePadding[TILE_ROWS][TILE_COLS];  // how many black lines are at the top/bottom of each tile in the source PNG
 static boolean tileEmpty[TILE_ROWS][TILE_COLS];   // true if a tile is completely black in the source PNG, else false
@@ -836,6 +842,207 @@ static void renderTileIndex(
 
     if (SDL_RenderCopy(renderer, texture, &src, &dest) < 0) sdlfatal(__FILE__, __LINE__);
 }
+
+
+static short foggedVisualCharIndex(const ScreenTile *tile);
+
+
+#ifdef BROGUE_SDL_GPU
+
+static void createGpuTextures(int outputWidth, int outputHeight) {
+    double tileAspectRatio = (double)(outputWidth * ROWS) / (outputHeight * COLS);
+    int newBaseTileWidth = max(1, outputWidth / COLS);
+    int newBaseTileHeight = max(1, outputHeight / ROWS);
+    if (newBaseTileWidth >= MAX_TILE_SIZE || newBaseTileHeight >= MAX_TILE_SIZE) {
+        newBaseTileWidth = max(1, min(TILE_WIDTH, round(TILE_HEIGHT * tileAspectRatio)));
+        newBaseTileHeight = max(1, min(TILE_HEIGHT, round(TILE_WIDTH / tileAspectRatio)));
+    }
+
+    if (baseTileWidth == newBaseTileWidth && baseTileHeight == newBaseTileHeight && GpuTextures[0] != NULL) {
+        return;
+    }
+
+    baseTileWidth = newBaseTileWidth;
+    baseTileHeight = newBaseTileHeight;
+
+    for (int i = 0; i < 4; i++) {
+        if (GpuTextures[i]) GPU_FreeImage(GpuTextures[i]);
+        GpuTextures[i] = NULL;
+    }
+
+    numTextures = (baseTileWidth >= MAX_TILE_SIZE || baseTileHeight >= MAX_TILE_SIZE) ? 1 : 4;
+
+    for (int i = 0; i < numTextures; i++) {
+        int tileWidth = baseTileWidth + (i == 1 || i == 3 ? 1 : 0);
+        int tileHeight = baseTileHeight + (i == 2 || i == 3 ? 1 : 0);
+        int surfaceWidth = 1, surfaceHeight = 1;
+        while (surfaceWidth < tileWidth * TILE_COLS) surfaceWidth *= 2;
+        while (surfaceHeight < tileHeight * TILE_ROWS) surfaceHeight *= 2;
+
+        SDL_Surface *surface = SDL_CreateRGBSurfaceWithFormat(0, surfaceWidth, surfaceHeight, 32, SDL_PIXELFORMAT_ARGB8888);
+        if (!surface) sdlfatal(__FILE__, __LINE__);
+        for (int row = 0; row < TILE_ROWS; row++) {
+            for (int column = 0; column < TILE_COLS; column++) {
+                downscaleTile(surface, tileWidth, tileHeight, row, column, false);
+            }
+        }
+
+        GpuTextures[i] = GPU_CopyImageFromSurface(surface);
+        if (!GpuTextures[i]) sdlGpuRendererShutdown(), sdlfatal(__FILE__, __LINE__);
+        GPU_SetBlendMode(GpuTextures[i], GPU_BLEND_NORMAL);
+        GPU_SetImageFilter(GpuTextures[i], numTextures < 4 ? GPU_FILTER_LINEAR : GPU_FILTER_NEAREST);
+        SDL_FreeSurface(surface);
+    }
+}
+
+
+static void setGpuFullColorTileModMinimum(GPU_Image *image, short red, short green, short blue, short minimumBrightness) {
+    short brightness = max(red, max(green, blue));
+    brightness = max(brightness, minimumBrightness);
+    Uint8 mod = round(2.55 * brightness);
+    GPU_SetRGB(image, mod, mod, mod);
+}
+
+
+static void renderGpuTileIndex(
+    GPU_Target *target,
+    GPU_Image *image,
+    short charIndex,
+    GPU_Rect dest,
+    int step
+) {
+    GPU_Rect src;
+    src.w = baseTileWidth  + (step == 1 || step == 3 ? 1 : 0);
+    src.h = baseTileHeight + (step == 2 || step == 3 ? 1 : 0);
+    src.x = src.w * (charIndex % 16);
+    src.y = src.h * (charIndex / 16);
+
+    GPU_BlitRect(image, &src, target, &dest);
+}
+
+
+static SDL_Color gpuColor(short red, short green, short blue, Uint8 alpha) {
+    SDL_Color color = {
+        (Uint8)round(2.55 * red),
+        (Uint8)round(2.55 * green),
+        (Uint8)round(2.55 * blue),
+        alpha
+    };
+    return color;
+}
+
+
+static void updateScreenWithSdlGpu(void) {
+    int outputWidth, outputHeight;
+    SDL_GL_GetDrawableSize(Win, &outputWidth, &outputHeight);
+    if (outputWidth == 0 || outputHeight == 0) {
+        SDL_GetWindowSize(Win, &outputWidth, &outputHeight);
+    }
+    if (outputWidth == 0 || outputHeight == 0) return;
+
+    sdlGpuRendererInit(Win, outputWidth, outputHeight);
+    sdlGpuRendererResize(outputWidth, outputHeight);
+    GPU_Target *target = sdlGpuRendererTarget();
+    if (target == NULL) return;
+
+    createGpuTextures(outputWidth, outputHeight);
+    GPU_ClearRGB(target, 0, 0, 0);
+
+    for (int step = -1; step < numTextures; step++) {
+        for (int x = 0; x < COLS; x++) {
+            int tileWidth = ((x+1) * outputWidth / COLS) - (x * outputWidth / COLS);
+            if (tileWidth == 0) continue;
+
+            for (int y = 0; y < ROWS; y++) {
+                int tileHeight = ((y+1) * outputHeight / ROWS) - (y * outputHeight / ROWS);
+                if (tileHeight == 0) continue;
+
+                ScreenTile *tile = &screenTiles[y][x];
+                short visualCharIndex = foggedVisualCharIndex(tile);
+                boolean foggedBlankCell = !tile->uiOverlay
+                    && tile->fogStatus != FOG_STATUS_VISIBLE
+                    && visualCharIndex <= ' '
+                    && tile->terrainCharIndex < 256;
+
+                GPU_Rect dest = {
+                    (float)(x * outputWidth / COLS),
+                    (float)(y * outputHeight / ROWS),
+                    (float)tileWidth,
+                    (float)tileHeight
+                };
+
+                if (step < 0) {
+                    if (foggedBlankCell || (tile->backRed == 0 && tile->backGreen == 0 && tile->backBlue == 0)) {
+                        continue;
+                    }
+
+                    GPU_RectangleFilled(target,
+                        dest.x, dest.y,
+                        dest.x + dest.w, dest.y + dest.h,
+                        gpuColor(tile->backRed, tile->backGreen, tile->backBlue, 255));
+                    continue;
+                }
+
+                int textureIndex = (numTextures < 4 ? 0 : (tileWidth > baseTileWidth ? 1 : 0) + (tileHeight > baseTileHeight ? 2 : 0));
+                if (step != textureIndex) {
+                    continue;
+                }
+
+                int variantX = tile->mapX >= 0 ? tile->mapX : x;
+                int variantY = tile->mapY >= 0 ? tile->mapY : y;
+                short charIndex = terrainVariantCharIndex(visualCharIndex, variantX, variantY, tile->depth);
+                short underlayCharIndex = spriteUnderlayCharIndex(tile, x, y);
+                int tileRow = charIndex / 16;
+                int tileColumn = charIndex % 16;
+
+                if (tileEmpty[tileRow][tileColumn] && underlayCharIndex == 0) {
+                    continue;
+                }
+
+                if (underlayCharIndex > 0) {
+                    int underlayRow = underlayCharIndex / 16;
+                    int underlayColumn = underlayCharIndex % 16;
+                    if (!tileEmpty[underlayRow][underlayColumn]) {
+                        short underlayMinimum = charIndex == G_PLAYER_TILE_INDEX ? 70 : 42;
+                        setGpuFullColorTileModMinimum(GpuTextures[step], tile->backRed, tile->backGreen, tile->backBlue, underlayMinimum);
+                        renderGpuTileIndex(target, GpuTextures[step], underlayCharIndex, dest, step);
+                    }
+                }
+
+                if (charIndex == G_PLAYER_TILE_INDEX) {
+                    int sourceSize = min(baseTileWidth + (step == 1 || step == 3 ? 1 : 0),
+                                         baseTileHeight + (step == 2 || step == 3 ? 1 : 0));
+                    int playerSize = min(tileHeight, max(tileWidth, round(tileWidth * 1.9)));
+                    dest.x += (tileWidth - playerSize) / 2;
+                    dest.y += (tileHeight - playerSize) / 2;
+                    dest.w = playerSize;
+                    dest.h = playerSize;
+                    (void)sourceSize;
+                }
+
+                if (charIndex >= 256) {
+                    setGpuFullColorTileModMinimum(GpuTextures[step], tile->foreRed, tile->foreGreen, tile->foreBlue, 42);
+                } else {
+                    GPU_SetRGB(GpuTextures[step],
+                        round(2.55 * tile->foreRed),
+                        round(2.55 * tile->foreGreen),
+                        round(2.55 * tile->foreBlue));
+                }
+                renderGpuTileIndex(target, GpuTextures[step], charIndex, dest, step);
+            }
+        }
+    }
+
+    GPU_Flip(target);
+
+    for (int y = 0; y < ROWS; y++) {
+        for (int x = 0; x < COLS; x++) {
+            screenTiles[y][x].needsRefresh = 0;
+        }
+    }
+}
+
+#endif
 
 
 static short foggedVisualCharIndex(const ScreenTile *tile) {
@@ -1751,6 +1958,11 @@ static void renderChasmEdgeShadows(SDL_Renderer *renderer, int outputWidth, int 
 void updateScreen() {
     if (!Win) return;
 
+#ifdef BROGUE_SDL_GPU
+    updateScreenWithSdlGpu();
+    return;
+#endif
+
     SDL_Renderer *renderer = SDL_GetRenderer(Win);
     if (!renderer) {
         renderer = SDL_CreateRenderer(Win, -1, (softwareRendering ? SDL_RENDERER_SOFTWARE : 0));
@@ -1923,9 +2135,13 @@ void resizeWindow(int width, int height) {
 
     if (Win == NULL) {
         // create the window
+        Uint32 windowFlags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI | (fullScreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
+#ifdef BROGUE_SDL_GPU
+        windowFlags |= SDL_WINDOW_OPENGL;
+#endif
         Win = SDL_CreateWindow("Brogue",
             SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, width, height,
-            SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI | (fullScreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0));
+            windowFlags);
         if (!Win) sdlfatal(__FILE__, __LINE__);
 
         // set its icon
