@@ -845,6 +845,16 @@ static void renderTileIndex(
 
 
 static short foggedVisualCharIndex(const ScreenTile *tile);
+static boolean screenCellIsDungeonMap(int x, int y);
+static boolean screenTileHasDungeonContext(const ScreenTile *tile);
+static boolean screenTileDrawsUiOverlay(const ScreenTile *tile);
+static boolean screenTileHasDungeonVisualContent(const ScreenTile *tile);
+static boolean screenTileCanRevealFog(const ScreenTile *tile, int x, int y);
+static boolean screenTileIsChasm(const ScreenTile *tile, int x, int y);
+static Uint8 fogAlphaForReveal(short fogStatus);
+static int wallEdgeBleedPercentForReveal(short fogStatus);
+static Uint8 chasmFogAlphaForBand(short fogStatus, int bandIndex);
+static void clipRectTo(SDL_Rect *rect, SDL_Rect clip);
 
 
 #ifdef BROGUE_SDL_GPU
@@ -929,6 +939,150 @@ static SDL_Color gpuColor(short red, short green, short blue, Uint8 alpha) {
         alpha
     };
     return color;
+}
+
+
+static GPU_Rect gpuScreenCellRect(int x, int y, int outputWidth, int outputHeight) {
+    GPU_Rect rect;
+    rect.x = (float)(x * outputWidth / COLS);
+    rect.y = (float)(y * outputHeight / ROWS);
+    rect.w = (float)(((x+1) * outputWidth / COLS) - (int)rect.x);
+    rect.h = (float)(((y+1) * outputHeight / ROWS) - (int)rect.y);
+    return rect;
+}
+
+
+static GPU_Rect gpuRectFromSdlRect(SDL_Rect rect) {
+    GPU_Rect gpuRect = {
+        (float)rect.x,
+        (float)rect.y,
+        (float)rect.w,
+        (float)rect.h
+    };
+    return gpuRect;
+}
+
+
+static void renderGpuChasmFogLightBleed(GPU_Target *target, GPU_Rect chasmRect, int dx, int dy, short fogStatus) {
+    int depth = max(3, round((dx ? chasmRect.w : chasmRect.h) * CHASM_LIGHT_BLEED_PERCENT / 100.0));
+    int band = max(1, (depth + 2) / 3);
+
+    for (int i = 0; i < 3; i++) {
+        GPU_Rect edge = chasmRect;
+        if (dx < 0) {
+            edge.x = chasmRect.x + i * band;
+            edge.w = min(band, chasmRect.x + depth - edge.x);
+        } else if (dx > 0) {
+            edge.x = chasmRect.x + chasmRect.w - (i + 1) * band;
+            edge.w = min(band, chasmRect.x + chasmRect.w - edge.x);
+        } else if (dy < 0) {
+            edge.y = chasmRect.y + i * band;
+            edge.h = min(band, chasmRect.y + depth - edge.y);
+        } else if (dy > 0) {
+            edge.y = chasmRect.y + chasmRect.h - (i + 1) * band;
+            edge.h = min(band, chasmRect.y + chasmRect.h - edge.y);
+        }
+
+        if (edge.w <= 0 || edge.h <= 0) {
+            continue;
+        }
+
+        GPU_RectangleFilled2(target, edge, gpuColor(2, 3, 5, chasmFogAlphaForBand(fogStatus, i)));
+    }
+}
+
+
+static void renderGpuFogLightOverlay(GPU_Target *target, int outputWidth, int outputHeight) {
+    static const int dirs[4][2] = {
+        { 0, -1 },
+        { 1,  0 },
+        { 0,  1 },
+        { -1, 0 }
+    };
+
+    GPU_SetShapeBlendMode(GPU_BLEND_NORMAL);
+    GPU_SetShapeBlending(true);
+
+    SDL_Rect mapRect;
+    mapRect.x = (STAT_BAR_WIDTH + 1) * outputWidth / COLS;
+    mapRect.y = MESSAGE_LINES * outputHeight / ROWS;
+    mapRect.w = ((STAT_BAR_WIDTH + 1 + DCOLS) * outputWidth / COLS) - mapRect.x;
+    mapRect.h = ((MESSAGE_LINES + DROWS) * outputHeight / ROWS) - mapRect.y;
+
+    for (int x = STAT_BAR_WIDTH + 1; x < STAT_BAR_WIDTH + 1 + DCOLS; x++) {
+        for (int y = MESSAGE_LINES; y < MESSAGE_LINES + DROWS; y++) {
+            ScreenTile *tile = &screenTiles[y][x];
+            if (!screenTileHasDungeonContext(tile)
+                || !screenTileHasDungeonVisualContent(tile)
+                || screenTileDrawsUiOverlay(tile)) {
+                continue;
+            }
+
+            GPU_Rect tileRect = gpuScreenCellRect(x, y, outputWidth, outputHeight);
+            if (tileRect.w <= 0 || tileRect.h <= 0) {
+                continue;
+            }
+
+            Uint8 fogAlpha = fogAlphaForReveal(tile->fogStatus);
+            if (fogAlpha == 0) {
+                continue;
+            }
+            GPU_RectangleFilled2(target, tileRect, gpuColor(2, 3, 5, fogAlpha));
+        }
+    }
+
+    for (int x = STAT_BAR_WIDTH + 1; x < STAT_BAR_WIDTH + 1 + DCOLS; x++) {
+        int tileWidth = ((x+1) * outputWidth / COLS) - (x * outputWidth / COLS);
+        if (tileWidth == 0) continue;
+
+        for (int y = MESSAGE_LINES; y < MESSAGE_LINES + DROWS; y++) {
+            int tileHeight = ((y+1) * outputHeight / ROWS) - (y * outputHeight / ROWS);
+            if (tileHeight == 0) continue;
+
+            ScreenTile *tile = &screenTiles[y][x];
+            if (!screenTileCanRevealFog(tile, x, y)) {
+                continue;
+            }
+
+            int bleedPercent = wallEdgeBleedPercentForReveal(tile->fogStatus);
+            int bleedX = max(1, round(tileWidth * bleedPercent / 100.0));
+            int bleedY = max(1, round(tileHeight * bleedPercent / 100.0));
+            SDL_Rect reveal;
+            reveal.x = x * outputWidth / COLS - bleedX;
+            reveal.y = y * outputHeight / ROWS - bleedY;
+            reveal.w = tileWidth + 2 * bleedX;
+            reveal.h = tileHeight + 2 * bleedY;
+            clipRectTo(&reveal, mapRect);
+            if (reveal.w <= 0 || reveal.h <= 0) {
+                continue;
+            }
+
+            GPU_Rect revealRect = gpuRectFromSdlRect(reveal);
+            Uint8 fogAlpha = fogAlphaForReveal(tile->fogStatus);
+            if (fogAlpha > 0) {
+                GPU_RectangleFilled2(target, revealRect, gpuColor(2, 3, 5, fogAlpha));
+            }
+
+            for (int i = 0; i < 4; i++) {
+                int neighborX = x + dirs[i][0];
+                int neighborY = y + dirs[i][1];
+                if (!screenCellIsDungeonMap(neighborX, neighborY)) {
+                    continue;
+                }
+
+                ScreenTile *neighbor = &screenTiles[neighborY][neighborX];
+                if (!screenTileHasDungeonContext(neighbor)
+                    || screenTileDrawsUiOverlay(neighbor)
+                    || neighbor->fogStatus == FOG_STATUS_UNDISCOVERED
+                    || !screenTileIsChasm(neighbor, neighborX, neighborY)) {
+                    continue;
+                }
+
+                GPU_Rect chasmRect = gpuScreenCellRect(neighborX, neighborY, outputWidth, outputHeight);
+                renderGpuChasmFogLightBleed(target, chasmRect, -dirs[i][0], -dirs[i][1], tile->fogStatus);
+            }
+        }
+    }
 }
 
 
@@ -1033,6 +1187,7 @@ static void updateScreenWithSdlGpu(void) {
         }
     }
 
+    renderGpuFogLightOverlay(target, outputWidth, outputHeight);
     GPU_Flip(target);
 
     for (int y = 0; y < ROWS; y++) {
@@ -1098,6 +1253,11 @@ static boolean screenTileDrawsUiOverlay(const ScreenTile *tile) {
 }
 
 
+static boolean screenTileHasDungeonVisualContent(const ScreenTile *tile) {
+    return tile->terrainCharIndex >= 256 || foggedVisualCharIndex(tile) > ' ';
+}
+
+
 static boolean screenTileCanRevealFog(const ScreenTile *tile, int x, int y) {
     if (!screenTileHasDungeonContext(tile)
         || screenTileDrawsUiOverlay(tile)
@@ -1108,7 +1268,7 @@ static boolean screenTileCanRevealFog(const ScreenTile *tile, int x, int y) {
         return false;
     }
 
-    return foggedVisualCharIndex(tile) > ' ' || tile->terrainCharIndex >= 256;
+    return screenTileHasDungeonVisualContent(tile);
 }
 
 
