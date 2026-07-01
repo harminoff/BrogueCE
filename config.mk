@@ -12,6 +12,9 @@ GRAPHICS := YES
 # Path to sdl2-config script
 SDL_CONFIG := sdl2-config
 
+# CursedBrogue uses the SDL_gpu renderer as the default graphics backend.
+SDL_GPU := YES
+
 # Select web brogue mode. Requires POSIX system.
 WEBBROGUE := NO
 

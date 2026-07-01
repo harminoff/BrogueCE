@@ -2471,8 +2471,8 @@
       "brogue_glyph_value": 197,
       "source_type": "generated_chasm_depth",
       "source": "C:/Programming/Repos/BrogueRLTiles/third_party/rltiles/rltiles-2d.png",
-      "rltiles_name": "corridor",
-      "rltiles_index": 1434,
+      "rltiles_name": "floor_of_a_room",
+      "rltiles_index": 1378,
       "fill_cell": true
     },
     {

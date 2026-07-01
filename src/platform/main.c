@@ -34,7 +34,6 @@ static void printCommandlineHelp() {
     "--graphics     -G          enable graphical tiles\n"
     "--hybrid       -H          enable hybrid graphics\n"
     "--full-screen  -F          enable full screen\n"
-    "--no-gpu                   disable hardware-accelerated graphics and HiDPI\n"
 #endif
 #ifdef BROGUE_CURSES
     "--term         -t          run in ncurses-based terminal mode\n"
@@ -276,10 +275,6 @@ int main(int argc, char *argv[])
             continue;
         }
 
-        if (strcmp(argv[i], "--no-gpu") == 0) {
-            softwareRendering = true;
-            continue;
-        }
 #endif
 
 #ifdef BROGUE_CURSES

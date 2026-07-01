@@ -22,7 +22,10 @@ New-Item -ItemType Directory -Force -Path $tmpDir | Out-Null
 
 $repoMsys = "/$($repoRoot.Drive.Name.ToLower())/$($repoRoot.Path.Substring(3).Replace('\', '/'))"
 $tmpMsys = $tmpDir.Replace("\", "/")
-$buildCommand = "export PATH=/mingw64/bin:/usr/bin:`$PATH; cd $repoMsys; make SYSTEM=WINDOWS CC=gcc CFLAGS=-pipe SDL_CONFIG=/mingw64/bin/sdl2-config bin/brogue.exe"
+
+& (Join-Path $PSScriptRoot "build-sdl-gpu.ps1")
+
+$buildCommand = "export PATH=/mingw64/bin:/usr/bin:`$PATH; cd $repoMsys; export TMPDIR=`$PWD/.tmp-build TEMP=`$PWD/.tmp-build TMP=`$PWD/.tmp-build; make SYSTEM=WINDOWS CC=gcc CFLAGS=-pipe SDL_CONFIG=/mingw64/bin/sdl2-config SDL_GPU=YES bin/brogue.exe"
 
 & $msysEnv `
     "MSYSTEM=MINGW64" `

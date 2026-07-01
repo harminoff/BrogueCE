@@ -20,6 +20,14 @@ To rebuild the vendored SDL_gpu library and run its shader smoke test:
 powershell -ExecutionPolicy Bypass -File .\tools\build-sdl-gpu.ps1 -SmokeTest
 ```
 
+Normal Windows game builds can use:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\tools\build-windows.ps1
+```
+
+That script now builds SDL_gpu first and then compiles the game with the SDL_gpu renderer enabled.
+
 ## Build The Release Zip
 
 From the repo root:

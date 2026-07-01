@@ -1551,7 +1551,10 @@ static enum displayGlyph terrainGlyphForCell(pos loc) {
             if (pmapAt(loc)->flags & MAGIC_MAPPED) {
                 maxLayer = LIQUID + 1;
             } else {
-                return ' ';
+                // terrainGlyphForCell should keep terrain context for GPU-only
+                // lighting effects; getCellAppearance still hides undiscovered
+                // cells from normal game display.
+                maxLayer = NUMBER_TERRAIN_LAYERS;
             }
         } else {
             maxLayer = NUMBER_TERRAIN_LAYERS;

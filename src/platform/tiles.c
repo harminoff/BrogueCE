@@ -43,6 +43,12 @@
 #define G_MAGIC_GLYPH_TILE_INDEX 371
 #define G_BRIDGE_TILE_INDEX     372
 #define G_PLAYER_TILE_INDEX     278
+#define G_GRASS_TILE_INDEX      257
+#define G_FOLIAGE_TILE_INDEX    326
+#define G_BLOODWORT_STALK_TILE_INDEX 351
+#define G_BLOODWORT_POD_TILE_INDEX   377
+#define G_VINE_TILE_INDEX       378
+#define G_LICHEN_TILE_INDEX     380
 #define TERRAIN_FLOOR_FIRST     384
 #define TERRAIN_FLOOR_COUNT       3
 #define TERRAIN_WALL_FIRST      387
@@ -56,9 +62,11 @@
 #define WALL_EDGE_LIGHT_BLEED_PERCENT 9
 #define WALL_EDGE_VISIBLE_BLEED_PERCENT 9
 #define WALL_EDGE_CENTER_ALPHA        255
-#define CHASM_EDGE_RIM_PERCENT         28
+#define WALL_EDGE_CENTER_LIGHT_VALUE    8
 #define CHASM_FLOOR_FALLOFF_PERCENT    18
 #define CHASM_LIGHT_BLEED_PERCENT      64
+#define CHASM_OCCLUSION_ALPHA_BASE     20
+#define CHASM_OCCLUSION_ALPHA_STEP     12
 #define FOG_ALPHA_HIDDEN             242
 #define FOG_ALPHA_REMEMBERED         135
 #define FOG_ALPHA_MAGIC_MAPPED       165
@@ -67,12 +75,31 @@
 #define AMBIENT_PARTICLE_MAX          96
 #define AMBIENT_PARTICLE_SPAWN_MS     95
 #define AMBIENT_PARTICLE_TRIES         8
+#define AMBIENT_GPU_PARTICLE_SIZE_SCALE 0.46f
+#define AMBIENT_GPU_PARTICLE_MIN_SIZE   3
 #define FLUID_SHIMMER_ALPHA_BASE       6
 #define FLUID_SHIMMER_ALPHA_WAVE      14
 #define WATER_MOTION_WASH_ALPHA        9
 #define WATER_MOTION_RIPPLE_ALPHA     28
 #define WATER_MOTION_EDGE_ALPHA       34
+#define WATER_CAUSTIC_ALPHA_BASE      18
+#define WATER_CAUSTIC_BAND_COUNT       3
+#define WATER_FOAM_ALPHA_BASE         22
+#define VEGETATION_SWAY_ALPHA_BASE    12
+#define VEGETATION_GLINT_ALPHA_BASE   18
+#define VEGETATION_BAND_COUNT          2
 #define LIGHT_HALO_MAX_RADIUS          5
+#define FOG_BLUR_CELL_RADIUS_PERCENT  26
+#define AMBIENT_VISIBLE_LIGHT_MAX        58
+#define AMBIENT_VISIBLE_LIGHT_MIN        14
+#define FLASHLIGHT_RANGE_CELLS        10
+#define FLASHLIGHT_GRID_DIAMETER      (FLASHLIGHT_RANGE_CELLS * 2 + 1)
+#define FLASHLIGHT_WIDTH_PERCENT      36
+#define FLASHLIGHT_MIN_VALUE          84
+#define FLASHLIGHT_MAX_VALUE         255
+#define EMISSIVE_GLOW_ALPHA_SCALE    3.2
+#define EMISSIVE_GLOW_RADIUS_PAD     0.85
+#define EMISSIVE_GLOW_LAYERS           5
 
 
 // How each tile should be processed:
@@ -132,9 +159,50 @@ typedef struct LightHaloSpec {
 
 static SDL_Window *Win = NULL;      // the SDL window
 static SDL_Surface *TilesPNG;       // source PNG
-static SDL_Texture *Textures[4];    // textures used by the renderer to draw tiles
+#ifndef BROGUE_SDL_GPU
+static SDL_Texture *Textures[4];    // textures used by the SDL_Renderer fallback
+#endif
 #ifdef BROGUE_SDL_GPU
 static GPU_Image *GpuTextures[4];   // textures used by the SDL_gpu renderer to draw tiles
+static GPU_Image *sceneImage = NULL;
+static GPU_Image *lightImage = NULL;
+static GPU_Image *lightBlurImageA = NULL;
+static GPU_Image *lightBlurImageB = NULL;
+static GPU_Image *glowImage = NULL;
+static GPU_Image *glowBlurImageA = NULL;
+static GPU_Image *glowBlurImageB = NULL;
+static GPU_Image *waterEffectImage = NULL;
+static GPU_Image *vegetationEffectImage = NULL;
+static int occlusionTextureWidth = 0;
+static int occlusionTextureHeight = 0;
+static Uint32 occlusionShaderProgram = 0;
+static GPU_ShaderBlock occlusionShaderBlock = { -1, -1, -1, -1 };
+static boolean occlusionShaderReady = false;
+static int occlusionLightTexLocation = -1;
+static int occlusionGlowTexLocation = -1;
+static Uint32 lightBlurShaderProgram = 0;
+static GPU_ShaderBlock lightBlurShaderBlock = { -1, -1, -1, -1 };
+static boolean lightBlurShaderReady = false;
+static int lightBlurTexelOffsetLocation = -1;
+static Uint32 ambientParticleShaderProgram = 0;
+static GPU_ShaderBlock ambientParticleShaderBlock = { -1, -1, -1, -1 };
+static boolean ambientParticleShaderReady = false;
+static int ambientParticleProgressLocation = -1;
+static Uint32 waterEffectShaderProgram = 0;
+static GPU_ShaderBlock waterEffectShaderBlock = { -1, -1, -1, -1 };
+static boolean waterEffectShaderReady = false;
+static int waterEffectTimeLocation = -1;
+static int waterEffectCellLocation = -1;
+static int waterEffectEdgeMaskLocation = -1;
+static Uint32 vegetationEffectShaderProgram = 0;
+static GPU_ShaderBlock vegetationEffectShaderBlock = { -1, -1, -1, -1 };
+static boolean vegetationEffectShaderReady = false;
+static int vegetationEffectTimeLocation = -1;
+static int vegetationEffectCellLocation = -1;
+static int lastGpuPlayerX = -1;
+static int lastGpuPlayerY = -1;
+static int gpuFlashlightDx = 0;
+static int gpuFlashlightDy = -1;
 #endif
 static int numTextures = 0;         // how many textures are available in `Textures`
 static int8_t tilePadding[TILE_ROWS][TILE_COLS];  // how many black lines are at the top/bottom of each tile in the source PNG
@@ -161,7 +229,6 @@ static int baseTileHeight = -1;     // height (px) of tiles in the smallest text
 int windowWidth = -1;               // the SDL window's width (in "screen units", not pixels)
 int windowHeight = -1;              // the SDL window's height (in "screen units", not pixels)
 boolean fullScreen = false;         // true if the window should be full-screen, else false
-boolean softwareRendering = false;  // true if hardware acceleration is disabled (by choice or by force)
 
 
 static boolean tileIndexFillsCell(int tileIndex) {
@@ -633,6 +700,7 @@ void initTiles() {
 }
 
 
+#ifndef BROGUE_SDL_GPU
 /// Creates the textures to fit a specific output size
 /// (which is equal to the window size on standard DPI displays, but can be larger on HiDPI).
 ///
@@ -718,6 +786,7 @@ static void createTextures(SDL_Renderer *renderer, int outputWidth, int outputHe
         SDL_FreeSurface(surface);
     }
 }
+#endif
 
 
 /// Updates the screen buffer.
@@ -820,6 +889,7 @@ static short spriteUnderlayCharIndex(const ScreenTile *tile, int x, int y) {
 }
 
 
+#ifndef BROGUE_SDL_GPU
 static void setFullColorTileModMinimum(SDL_Texture *texture, short red, short green, short blue, short minimumBrightness) {
     short brightness = max(red, max(green, blue));
     brightness = max(brightness, minimumBrightness);
@@ -843,6 +913,7 @@ static void renderTileIndex(
 
     if (SDL_RenderCopy(renderer, texture, &src, &dest) < 0) sdlfatal(__FILE__, __LINE__);
 }
+#endif
 
 
 static short foggedVisualCharIndex(const ScreenTile *tile);
@@ -851,20 +922,30 @@ static boolean screenTileHasDungeonContext(const ScreenTile *tile);
 static boolean screenTileDrawsUiOverlay(const ScreenTile *tile);
 static boolean screenTileHasDungeonVisualContent(const ScreenTile *tile);
 static boolean screenTileCanRevealFog(const ScreenTile *tile, int x, int y);
+static boolean screenTileCanReceiveFlashlight(const ScreenTile *tile, int x, int y);
 static boolean screenTileCanReceiveVisualEffect(const ScreenTile *tile, int x, int y);
 static boolean screenTileCanReceiveChasmShadow(const ScreenTile *tile, int x, int y);
 static boolean screenTileCastsChasmShadow(const ScreenTile *tile, int x, int y);
 static boolean screenTileIsWall(const ScreenTile *tile, int x, int y);
 static boolean screenTileIsFluidSurface(const ScreenTile *tile, int x, int y);
+static boolean screenTileIsVegetationSurface(const ScreenTile *tile, int x, int y);
 static boolean screenTileLooksWarmFluid(const ScreenTile *tile);
 static boolean screenTileIsBogSurface(const ScreenTile *tile, int x, int y);
 static boolean screenTileIsWaterSurface(const ScreenTile *tile, int x, int y);
 static boolean screenTileIsChasm(const ScreenTile *tile, int x, int y);
+static int chasmInteriorNeighborCount(int x, int y);
 static LightHaloSpec lightHaloSpecForTile(const ScreenTile *tile, int x, int y);
 static Uint8 fogAlphaForReveal(short fogStatus);
+static Uint8 lightValueForReveal(short fogStatus, int distanceFromPlayer);
 static int wallEdgeBleedPercentForReveal(short fogStatus);
 static Uint8 chasmFogAlphaForBand(short fogStatus, int bandIndex);
+static boolean ambientTileCanHostParticle(const ScreenTile *tile, int x, int y);
+static double ambientParticleAlpha(const AmbientParticle *particle, Uint32 nowMs);
+static void updateAmbientParticles(Uint32 nowMs);
 static void clipRectTo(SDL_Rect *rect, SDL_Rect clip);
+#ifndef BROGUE_SDL_GPU
+static SDL_Rect screenCellRect(int x, int y, int outputWidth, int outputHeight);
+#endif
 
 
 #ifdef BROGUE_SDL_GPU
@@ -913,6 +994,542 @@ static void createGpuTextures(int outputWidth, int outputHeight) {
         GPU_SetImageFilter(GpuTextures[i], numTextures < 4 ? GPU_FILTER_LINEAR : GPU_FILTER_NEAREST);
         SDL_FreeSurface(surface);
     }
+}
+
+
+static char *gpuShaderSourceWithHeader(const char *body) {
+    const char *header = "";
+    GPU_Renderer *renderer = GPU_GetCurrentRenderer();
+
+    if (renderer != NULL && renderer->shader_language == GPU_LANGUAGE_GLSL) {
+        header = renderer->max_shader_version >= 120 ? "#version 120\n" : "#version 110\n";
+    } else if (renderer != NULL && renderer->shader_language == GPU_LANGUAGE_GLSLES) {
+        header = "#version 100\nprecision mediump int;\nprecision mediump float;\n";
+    }
+
+    size_t headerLength = strlen(header);
+    size_t bodyLength = strlen(body);
+    char *source = (char *)malloc(headerLength + bodyLength + 1);
+    if (source == NULL) {
+        return NULL;
+    }
+
+    memcpy(source, header, headerLength);
+    memcpy(source + headerLength, body, bodyLength + 1);
+    return source;
+}
+
+
+static Uint32 compileGpuShaderSource(GPU_ShaderEnum shaderType, const char *body) {
+    char *source = gpuShaderSourceWithHeader(body);
+    Uint32 shader = 0;
+
+    if (source == NULL) {
+        GPU_LogError("Failed to allocate occlusion shader source.\n");
+        return 0;
+    }
+
+    shader = GPU_CompileShader(shaderType, source);
+    free(source);
+    if (!shader) {
+        GPU_LogError("Failed to compile occlusion shader: %s\n", GPU_GetShaderMessage());
+    }
+    return shader;
+}
+
+
+static boolean ensureGpuOcclusionShader(void) {
+    static const char *vertexShader =
+        "attribute vec3 gpu_Vertex;\n"
+        "attribute vec2 gpu_TexCoord;\n"
+        "attribute vec4 gpu_Color;\n"
+        "uniform mat4 gpu_ModelViewProjectionMatrix;\n"
+        "varying vec4 color;\n"
+        "varying vec2 texCoord;\n"
+        "void main(void) {\n"
+        "    color = gpu_Color;\n"
+        "    texCoord = gpu_TexCoord;\n"
+        "    gl_Position = gpu_ModelViewProjectionMatrix * vec4(gpu_Vertex, 1.0);\n"
+        "}\n";
+    static const char *fragmentShader =
+        "varying vec4 color;\n"
+        "varying vec2 texCoord;\n"
+        "uniform sampler2D tex;\n"
+        "uniform sampler2D light_tex;\n"
+        "uniform sampler2D glow_tex;\n"
+        "void main(void) {\n"
+        "    vec4 scene = texture2D(tex, texCoord) * color;\n"
+        "    vec4 light = texture2D(light_tex, texCoord);\n"
+        "    vec4 glow = texture2D(glow_tex, texCoord);\n"
+        "    float visibility = clamp(light.r, 0.0, 1.0);\n"
+        "    vec3 fog = vec3(0.008, 0.012, 0.020);\n"
+        "    vec3 lit = mix(fog, scene.rgb, visibility);\n"
+        "    lit += glow.rgb * clamp(visibility * 1.35, 0.0, 1.0);\n"
+        "    lit = clamp(lit, 0.0, 1.0);\n"
+        "    gl_FragColor = vec4(lit, scene.a);\n"
+        "}\n";
+
+    if (occlusionShaderProgram) {
+        return occlusionShaderReady;
+    }
+
+    Uint32 vertex = compileGpuShaderSource(GPU_VERTEX_SHADER, vertexShader);
+    Uint32 fragment = compileGpuShaderSource(GPU_FRAGMENT_SHADER, fragmentShader);
+    if (!vertex || !fragment) {
+        if (vertex) GPU_FreeShader(vertex);
+        if (fragment) GPU_FreeShader(fragment);
+        return false;
+    }
+
+    occlusionShaderProgram = GPU_LinkShaders(vertex, fragment);
+    GPU_FreeShader(vertex);
+    GPU_FreeShader(fragment);
+    if (!occlusionShaderProgram) {
+        GPU_LogError("Failed to link occlusion shader: %s\n", GPU_GetShaderMessage());
+        return false;
+    }
+
+    occlusionShaderBlock = GPU_LoadShaderBlock(
+        occlusionShaderProgram,
+        "gpu_Vertex",
+        "gpu_TexCoord",
+        "gpu_Color",
+        "gpu_ModelViewProjectionMatrix");
+    occlusionLightTexLocation = GPU_GetUniformLocation(occlusionShaderProgram, "light_tex");
+    occlusionGlowTexLocation = GPU_GetUniformLocation(occlusionShaderProgram, "glow_tex");
+    occlusionShaderReady = occlusionLightTexLocation >= 0 && occlusionGlowTexLocation >= 0;
+    if (!occlusionShaderReady) {
+        GPU_LogError("Failed to find occlusion shader light/glow texture uniforms.\n");
+    }
+    return occlusionShaderReady;
+}
+
+
+static boolean ensureGpuLightBlurShader(void) {
+    static const char *vertexShader =
+        "attribute vec3 gpu_Vertex;\n"
+        "attribute vec2 gpu_TexCoord;\n"
+        "attribute vec4 gpu_Color;\n"
+        "uniform mat4 gpu_ModelViewProjectionMatrix;\n"
+        "varying vec4 color;\n"
+        "varying vec2 texCoord;\n"
+        "void main(void) {\n"
+        "    color = gpu_Color;\n"
+        "    texCoord = gpu_TexCoord;\n"
+        "    gl_Position = gpu_ModelViewProjectionMatrix * vec4(gpu_Vertex, 1.0);\n"
+        "}\n";
+    static const char *fragmentShader =
+        "varying vec4 color;\n"
+        "varying vec2 texCoord;\n"
+        "uniform sampler2D tex;\n"
+        "uniform vec2 texelOffset;\n"
+        "void main(void) {\n"
+        "    vec4 sum = texture2D(tex, texCoord) * 0.227027;\n"
+        "    sum += texture2D(tex, texCoord + texelOffset * 1.384615) * 0.316216;\n"
+        "    sum += texture2D(tex, texCoord - texelOffset * 1.384615) * 0.316216;\n"
+        "    sum += texture2D(tex, texCoord + texelOffset * 3.230769) * 0.070270;\n"
+        "    sum += texture2D(tex, texCoord - texelOffset * 3.230769) * 0.070270;\n"
+        "    gl_FragColor = sum * color;\n"
+        "}\n";
+
+    if (lightBlurShaderProgram) {
+        return lightBlurShaderReady;
+    }
+
+    Uint32 vertex = compileGpuShaderSource(GPU_VERTEX_SHADER, vertexShader);
+    Uint32 fragment = compileGpuShaderSource(GPU_FRAGMENT_SHADER, fragmentShader);
+    if (!vertex || !fragment) {
+        if (vertex) GPU_FreeShader(vertex);
+        if (fragment) GPU_FreeShader(fragment);
+        return false;
+    }
+
+    lightBlurShaderProgram = GPU_LinkShaders(vertex, fragment);
+    GPU_FreeShader(vertex);
+    GPU_FreeShader(fragment);
+    if (!lightBlurShaderProgram) {
+        GPU_LogError("Failed to link light blur shader: %s\n", GPU_GetShaderMessage());
+        return false;
+    }
+
+    lightBlurShaderBlock = GPU_LoadShaderBlock(
+        lightBlurShaderProgram,
+        "gpu_Vertex",
+        "gpu_TexCoord",
+        "gpu_Color",
+        "gpu_ModelViewProjectionMatrix");
+    lightBlurTexelOffsetLocation = GPU_GetUniformLocation(lightBlurShaderProgram, "texelOffset");
+    lightBlurShaderReady = lightBlurTexelOffsetLocation >= 0;
+    if (!lightBlurShaderReady) {
+        GPU_LogError("Failed to find light blur shader texelOffset uniform.\n");
+    }
+    return lightBlurShaderReady;
+}
+
+
+static boolean ensureGpuAmbientParticleShader(void) {
+    static const char *vertexShader =
+        "attribute vec3 gpu_Vertex;\n"
+        "attribute vec2 gpu_TexCoord;\n"
+        "attribute vec4 gpu_Color;\n"
+        "uniform mat4 gpu_ModelViewProjectionMatrix;\n"
+        "varying vec4 color;\n"
+        "varying vec2 texCoord;\n"
+        "void main(void) {\n"
+        "    color = gpu_Color;\n"
+        "    texCoord = gpu_TexCoord;\n"
+        "    gl_Position = gpu_ModelViewProjectionMatrix * vec4(gpu_Vertex, 1.0);\n"
+        "}\n";
+    static const char *fragmentShader =
+        "varying vec4 color;\n"
+        "varying vec2 texCoord;\n"
+        "uniform sampler2D tex;\n"
+        "uniform float particleProgress;\n"
+        "void main(void) {\n"
+        "    vec4 glyph = texture2D(tex, texCoord) * color;\n"
+        "    float pulse = 0.78 + 0.22 * sin(particleProgress * 6.2831853);\n"
+        "    vec3 glow = color.rgb * glyph.a * (0.30 + 0.25 * pulse);\n"
+        "    float alpha = glyph.a * color.a * pulse;\n"
+        "    gl_FragColor = vec4(clamp(glyph.rgb + glow, 0.0, 1.0), alpha);\n"
+        "}\n";
+
+    if (ambientParticleShaderProgram) {
+        return ambientParticleShaderReady;
+    }
+
+    Uint32 vertex = compileGpuShaderSource(GPU_VERTEX_SHADER, vertexShader);
+    Uint32 fragment = compileGpuShaderSource(GPU_FRAGMENT_SHADER, fragmentShader);
+    if (!vertex || !fragment) {
+        if (vertex) GPU_FreeShader(vertex);
+        if (fragment) GPU_FreeShader(fragment);
+        return false;
+    }
+
+    ambientParticleShaderProgram = GPU_LinkShaders(vertex, fragment);
+    GPU_FreeShader(vertex);
+    GPU_FreeShader(fragment);
+    if (!ambientParticleShaderProgram) {
+        GPU_LogError("Failed to link ambient particle shader: %s\n", GPU_GetShaderMessage());
+        return false;
+    }
+
+    ambientParticleShaderBlock = GPU_LoadShaderBlock(
+        ambientParticleShaderProgram,
+        "gpu_Vertex",
+        "gpu_TexCoord",
+        "gpu_Color",
+        "gpu_ModelViewProjectionMatrix");
+    ambientParticleProgressLocation = GPU_GetUniformLocation(ambientParticleShaderProgram, "particleProgress");
+    ambientParticleShaderReady = ambientParticleProgressLocation >= 0;
+    if (!ambientParticleShaderReady) {
+        GPU_LogError("Failed to find ambient particle shader progress uniform.\n");
+    }
+    return ambientParticleShaderReady;
+}
+
+
+static boolean ensureGpuEffectImage(GPU_Image **image) {
+    if (*image != NULL) {
+        return true;
+    }
+
+    SDL_Surface *surface = SDL_CreateRGBSurfaceWithFormat(0, 1, 1, 32, SDL_PIXELFORMAT_ARGB8888);
+    if (!surface) {
+        return false;
+    }
+
+    Uint32 white = SDL_MapRGBA(surface->format, 255, 255, 255, 255);
+    if (SDL_FillRect(surface, NULL, white) < 0) {
+        SDL_FreeSurface(surface);
+        return false;
+    }
+
+    *image = GPU_CopyImageFromSurface(surface);
+    SDL_FreeSurface(surface);
+    if (*image == NULL) {
+        return false;
+    }
+
+    GPU_SetImageFilter(*image, GPU_FILTER_LINEAR);
+    GPU_SetBlendMode(*image, GPU_BLEND_ADD);
+    return true;
+}
+
+
+static boolean ensureGpuWaterEffectShader(void) {
+    static const char *vertexShader =
+        "attribute vec3 gpu_Vertex;\n"
+        "attribute vec2 gpu_TexCoord;\n"
+        "attribute vec4 gpu_Color;\n"
+        "uniform mat4 gpu_ModelViewProjectionMatrix;\n"
+        "varying vec4 color;\n"
+        "varying vec2 texCoord;\n"
+        "void main(void) {\n"
+        "    color = gpu_Color;\n"
+        "    texCoord = gpu_TexCoord;\n"
+        "    gl_Position = gpu_ModelViewProjectionMatrix * vec4(gpu_Vertex, 1.0);\n"
+        "}\n";
+    static const char *fragmentShader =
+        "varying vec4 color;\n"
+        "varying vec2 texCoord;\n"
+        "uniform sampler2D tex;\n"
+        "uniform float waterTime;\n"
+        "uniform vec2 waterCell;\n"
+        "uniform vec4 waterEdgeMask;\n"
+        "float causticLine(float value, float center, float width) {\n"
+        "    float dist = abs(fract(value - center + 0.5) - 0.5);\n"
+        "    return 1.0 - smoothstep(width, width * 2.4, dist);\n"
+        "}\n"
+        "void main(void) {\n"
+        "    vec4 base = texture2D(tex, texCoord) * color;\n"
+        "    float drift = waterTime * 0.72 + waterCell.x * 0.37 + waterCell.y * 0.61;\n"
+        "    float diagonal = texCoord.x * 0.75 + texCoord.y * 1.12 + drift;\n"
+        "    float counter = texCoord.x * -0.58 + texCoord.y * 0.86 - drift * 0.63;\n"
+        "    float caustic = causticLine(diagonal, 0.16, 0.026)\n"
+        "        + causticLine(diagonal, 0.52, 0.018)\n"
+        "        + causticLine(counter, 0.33, 0.020);\n"
+        "    float sparkleNoise = sin((waterCell.x * 12.9898 + waterCell.y * 78.233 + waterTime * 5.2));\n"
+        "    float sparkle = smoothstep(0.78, 0.98, 0.5 + 0.5 * sparkleNoise)\n"
+        "        * smoothstep(0.22, 0.36, texCoord.x) * (1.0 - smoothstep(0.68, 0.84, texCoord.x))\n"
+        "        * smoothstep(0.18, 0.32, texCoord.y) * (1.0 - smoothstep(0.58, 0.78, texCoord.y));\n"
+        "    float leftFoam = waterEdgeMask.x * (1.0 - smoothstep(0.00, 0.14, texCoord.x));\n"
+        "    float rightFoam = waterEdgeMask.y * smoothstep(0.86, 1.00, texCoord.x);\n"
+        "    float topFoam = waterEdgeMask.z * (1.0 - smoothstep(0.00, 0.14, texCoord.y));\n"
+        "    float bottomFoam = waterEdgeMask.w * smoothstep(0.86, 1.00, texCoord.y);\n"
+        "    float foam = max(max(leftFoam, rightFoam), max(topFoam, bottomFoam));\n"
+        "    vec3 tint = vec3(0.30, 0.88, 1.00) * caustic * 0.20\n"
+        "        + vec3(0.82, 0.98, 1.00) * sparkle * 0.22\n"
+        "        + vec3(0.55, 0.94, 1.00) * foam * 0.18;\n"
+        "    float alpha = clamp(caustic * 0.15 + sparkle * 0.18 + foam * 0.20, 0.0, 0.36);\n"
+        "    gl_FragColor = vec4(tint * base.a, alpha * base.a);\n"
+        "}\n";
+
+    if (waterEffectShaderProgram) {
+        return waterEffectShaderReady && ensureGpuEffectImage(&waterEffectImage);
+    }
+
+    Uint32 vertex = compileGpuShaderSource(GPU_VERTEX_SHADER, vertexShader);
+    Uint32 fragment = compileGpuShaderSource(GPU_FRAGMENT_SHADER, fragmentShader);
+    if (!vertex || !fragment) {
+        if (vertex) GPU_FreeShader(vertex);
+        if (fragment) GPU_FreeShader(fragment);
+        return false;
+    }
+
+    waterEffectShaderProgram = GPU_LinkShaders(vertex, fragment);
+    GPU_FreeShader(vertex);
+    GPU_FreeShader(fragment);
+    if (!waterEffectShaderProgram) {
+        GPU_LogError("Failed to link water effect shader: %s\n", GPU_GetShaderMessage());
+        return false;
+    }
+
+    waterEffectShaderBlock = GPU_LoadShaderBlock(
+        waterEffectShaderProgram,
+        "gpu_Vertex",
+        "gpu_TexCoord",
+        "gpu_Color",
+        "gpu_ModelViewProjectionMatrix");
+    waterEffectTimeLocation = GPU_GetUniformLocation(waterEffectShaderProgram, "waterTime");
+    waterEffectCellLocation = GPU_GetUniformLocation(waterEffectShaderProgram, "waterCell");
+    waterEffectEdgeMaskLocation = GPU_GetUniformLocation(waterEffectShaderProgram, "waterEdgeMask");
+    waterEffectShaderReady = waterEffectTimeLocation >= 0
+        && waterEffectCellLocation >= 0
+        && waterEffectEdgeMaskLocation >= 0
+        && ensureGpuEffectImage(&waterEffectImage);
+    if (!waterEffectShaderReady) {
+        GPU_LogError("Failed to initialize water effect shader uniforms or image.\n");
+    }
+    return waterEffectShaderReady;
+}
+
+
+static boolean ensureGpuVegetationEffectShader(void) {
+    static const char *vertexShader =
+        "attribute vec3 gpu_Vertex;\n"
+        "attribute vec2 gpu_TexCoord;\n"
+        "attribute vec4 gpu_Color;\n"
+        "uniform mat4 gpu_ModelViewProjectionMatrix;\n"
+        "varying vec4 color;\n"
+        "varying vec2 texCoord;\n"
+        "void main(void) {\n"
+        "    color = gpu_Color;\n"
+        "    texCoord = gpu_TexCoord;\n"
+        "    gl_Position = gpu_ModelViewProjectionMatrix * vec4(gpu_Vertex, 1.0);\n"
+        "}\n";
+    static const char *fragmentShader =
+        "varying vec4 color;\n"
+        "varying vec2 texCoord;\n"
+        "uniform sampler2D tex;\n"
+        "uniform float vegetationTime;\n"
+        "uniform vec2 vegetationCell;\n"
+        "float windBand(float y, float center) {\n"
+        "    return 1.0 - smoothstep(0.025, 0.105, abs(y - center));\n"
+        "}\n"
+        "float leafGlint(vec2 uv, vec2 pos) {\n"
+        "    vec2 d = abs(uv - pos);\n"
+        "    return (1.0 - smoothstep(0.02, 0.12, max(d.x, d.y)));\n"
+        "}\n"
+        "void main(void) {\n"
+        "    vec4 base = texture2D(tex, texCoord) * color;\n"
+        "    float wind = 0.5 + 0.5 * sin(vegetationTime * 1.35 + vegetationCell.x * 0.53 + vegetationCell.y * 0.31);\n"
+        "    float leaf = 0.5 + 0.5 * sin(vegetationTime * 3.10 + vegetationCell.x * 1.11 - vegetationCell.y * 0.77);\n"
+        "    float offset = (wind - 0.5) * 0.16;\n"
+        "    float bandA = windBand(texCoord.y, 0.30 + offset);\n"
+        "    float bandB = windBand(texCoord.y, 0.66 - offset * 0.65);\n"
+        "    float stripe = (bandA + bandB) * smoothstep(0.08, 0.22, texCoord.x) * (1.0 - smoothstep(0.78, 0.96, texCoord.x));\n"
+        "    vec2 glintPos = vec2(fract(leaf + vegetationCell.x * 0.17), fract(leaf * 0.73 + vegetationCell.y * 0.29));\n"
+        "    float glintPulse = smoothstep(0.58, 0.94, leaf);\n"
+        "    float glint = leafGlint(texCoord, glintPos) * glintPulse;\n"
+        "    vec3 tint = vec3(0.28, 0.88, 0.32) * stripe * 0.16 + vec3(0.72, 1.00, 0.38) * glint * 0.22;\n"
+        "    float alpha = clamp(stripe * 0.13 + glint * 0.20, 0.0, 0.30);\n"
+        "    gl_FragColor = vec4(tint * base.a, alpha * base.a);\n"
+        "}\n";
+
+    if (vegetationEffectShaderProgram) {
+        return vegetationEffectShaderReady && ensureGpuEffectImage(&vegetationEffectImage);
+    }
+
+    Uint32 vertex = compileGpuShaderSource(GPU_VERTEX_SHADER, vertexShader);
+    Uint32 fragment = compileGpuShaderSource(GPU_FRAGMENT_SHADER, fragmentShader);
+    if (!vertex || !fragment) {
+        if (vertex) GPU_FreeShader(vertex);
+        if (fragment) GPU_FreeShader(fragment);
+        return false;
+    }
+
+    vegetationEffectShaderProgram = GPU_LinkShaders(vertex, fragment);
+    GPU_FreeShader(vertex);
+    GPU_FreeShader(fragment);
+    if (!vegetationEffectShaderProgram) {
+        GPU_LogError("Failed to link vegetation effect shader: %s\n", GPU_GetShaderMessage());
+        return false;
+    }
+
+    vegetationEffectShaderBlock = GPU_LoadShaderBlock(
+        vegetationEffectShaderProgram,
+        "gpu_Vertex",
+        "gpu_TexCoord",
+        "gpu_Color",
+        "gpu_ModelViewProjectionMatrix");
+    vegetationEffectTimeLocation = GPU_GetUniformLocation(vegetationEffectShaderProgram, "vegetationTime");
+    vegetationEffectCellLocation = GPU_GetUniformLocation(vegetationEffectShaderProgram, "vegetationCell");
+    vegetationEffectShaderReady = vegetationEffectTimeLocation >= 0
+        && vegetationEffectCellLocation >= 0
+        && ensureGpuEffectImage(&vegetationEffectImage);
+    if (!vegetationEffectShaderReady) {
+        GPU_LogError("Failed to initialize vegetation effect shader uniforms or image.\n");
+    }
+    return vegetationEffectShaderReady;
+}
+
+
+static boolean ensureGpuOcclusionResources(int outputWidth, int outputHeight) {
+    if (outputWidth <= 0 || outputHeight <= 0) {
+        return false;
+    }
+
+    if (occlusionTextureWidth != outputWidth || occlusionTextureHeight != outputHeight) {
+        if (sceneImage != NULL) {
+            GPU_FreeImage(sceneImage);
+            sceneImage = NULL;
+        }
+        if (lightImage != NULL) {
+            GPU_FreeImage(lightImage);
+            lightImage = NULL;
+        }
+        if (lightBlurImageA != NULL) {
+            GPU_FreeImage(lightBlurImageA);
+            lightBlurImageA = NULL;
+        }
+        if (lightBlurImageB != NULL) {
+            GPU_FreeImage(lightBlurImageB);
+            lightBlurImageB = NULL;
+        }
+        if (glowImage != NULL) {
+            GPU_FreeImage(glowImage);
+            glowImage = NULL;
+        }
+        if (glowBlurImageA != NULL) {
+            GPU_FreeImage(glowBlurImageA);
+            glowBlurImageA = NULL;
+        }
+        if (glowBlurImageB != NULL) {
+            GPU_FreeImage(glowBlurImageB);
+            glowBlurImageB = NULL;
+        }
+        occlusionTextureWidth = 0;
+        occlusionTextureHeight = 0;
+    }
+
+    if (sceneImage == NULL) {
+        sceneImage = GPU_CreateImage((Uint16)outputWidth, (Uint16)outputHeight, GPU_FORMAT_RGBA);
+        if (sceneImage == NULL || GPU_LoadTarget(sceneImage) == NULL) {
+            GPU_LogError("Failed to create SDL_gpu scene render target.\n");
+            return false;
+        }
+    }
+
+    if (lightImage == NULL) {
+        lightImage = GPU_CreateImage((Uint16)outputWidth, (Uint16)outputHeight, GPU_FORMAT_RGBA);
+        if (lightImage == NULL || GPU_LoadTarget(lightImage) == NULL) {
+            GPU_LogError("Failed to create SDL_gpu occlusion light target.\n");
+            return false;
+        }
+        GPU_SetImageFilter(lightImage, GPU_FILTER_LINEAR);
+    }
+
+    if (lightBlurImageA == NULL) {
+        lightBlurImageA = GPU_CreateImage((Uint16)outputWidth, (Uint16)outputHeight, GPU_FORMAT_RGBA);
+        if (lightBlurImageA == NULL || GPU_LoadTarget(lightBlurImageA) == NULL) {
+            GPU_LogError("Failed to create SDL_gpu horizontal light blur target.\n");
+            return false;
+        }
+        GPU_SetImageFilter(lightBlurImageA, GPU_FILTER_LINEAR);
+    }
+
+    if (lightBlurImageB == NULL) {
+        lightBlurImageB = GPU_CreateImage((Uint16)outputWidth, (Uint16)outputHeight, GPU_FORMAT_RGBA);
+        if (lightBlurImageB == NULL || GPU_LoadTarget(lightBlurImageB) == NULL) {
+            GPU_LogError("Failed to create SDL_gpu vertical light blur target.\n");
+            return false;
+        }
+        GPU_SetImageFilter(lightBlurImageB, GPU_FILTER_LINEAR);
+    }
+
+    if (glowImage == NULL) {
+        glowImage = GPU_CreateImage((Uint16)outputWidth, (Uint16)outputHeight, GPU_FORMAT_RGBA);
+        if (glowImage == NULL || GPU_LoadTarget(glowImage) == NULL) {
+            GPU_LogError("Failed to create SDL_gpu emissive glow target.\n");
+            return false;
+        }
+        GPU_SetImageFilter(glowImage, GPU_FILTER_LINEAR);
+        GPU_SetBlendMode(glowImage, GPU_BLEND_ADD);
+    }
+
+    if (glowBlurImageA == NULL) {
+        glowBlurImageA = GPU_CreateImage((Uint16)outputWidth, (Uint16)outputHeight, GPU_FORMAT_RGBA);
+        if (glowBlurImageA == NULL || GPU_LoadTarget(glowBlurImageA) == NULL) {
+            GPU_LogError("Failed to create SDL_gpu horizontal glow blur target.\n");
+            return false;
+        }
+        GPU_SetImageFilter(glowBlurImageA, GPU_FILTER_LINEAR);
+        GPU_SetBlendMode(glowBlurImageA, GPU_BLEND_ADD);
+    }
+
+    if (glowBlurImageB == NULL) {
+        glowBlurImageB = GPU_CreateImage((Uint16)outputWidth, (Uint16)outputHeight, GPU_FORMAT_RGBA);
+        if (glowBlurImageB == NULL || GPU_LoadTarget(glowBlurImageB) == NULL) {
+            GPU_LogError("Failed to create SDL_gpu vertical glow blur target.\n");
+            return false;
+        }
+        GPU_SetImageFilter(glowBlurImageB, GPU_FILTER_LINEAR);
+        GPU_SetBlendMode(glowBlurImageB, GPU_BLEND_ADD);
+    }
+
+    occlusionTextureWidth = outputWidth;
+    occlusionTextureHeight = outputHeight;
+    return ensureGpuOcclusionShader() && ensureGpuLightBlurShader();
 }
 
 
@@ -976,6 +1593,105 @@ static GPU_Rect gpuRectFromSdlRect(SDL_Rect rect) {
         (float)rect.h
     };
     return gpuRect;
+}
+
+
+static void renderGpuEffectRect(GPU_Target *target, GPU_Image *image, GPU_Rect dest) {
+    GPU_Rect src = { 0, 0, 1, 1 };
+    GPU_BlitRect(image, &src, target, &dest);
+}
+
+
+static void renderGpuVegetationSway(GPU_Target *target, int outputWidth, int outputHeight, Uint32 nowMs) {
+    if (!ensureGpuVegetationEffectShader()) {
+        return;
+    }
+
+    GPU_ActivateShaderProgram(vegetationEffectShaderProgram, &vegetationEffectShaderBlock);
+    GPU_SetUniformf(vegetationEffectTimeLocation, nowMs / 1000.0f);
+
+    for (int x = STAT_BAR_WIDTH + 1; x < STAT_BAR_WIDTH + 1 + DCOLS; x++) {
+        for (int y = MESSAGE_LINES; y < MESSAGE_LINES + DROWS; y++) {
+            ScreenTile *tile = &screenTiles[y][x];
+            if (!screenTileCanReceiveVisualEffect(tile, x, y)
+                || !screenTileIsVegetationSurface(tile, x, y)) {
+                continue;
+            }
+
+            GPU_Rect rect = gpuScreenCellRect(x, y, outputWidth, outputHeight);
+            if (rect.w <= 0 || rect.h <= 0) {
+                continue;
+            }
+
+            float cell[2] = {
+                (float)(tile->mapX >= 0 ? tile->mapX : x),
+                (float)(tile->mapY >= 0 ? tile->mapY : y)
+            };
+            GPU_SetUniformfv(vegetationEffectCellLocation, 2, 1, cell);
+            renderGpuEffectRect(target, vegetationEffectImage, rect);
+        }
+    }
+
+    GPU_ActivateShaderProgram(0, NULL);
+}
+
+
+static void renderGpuWaterCaustics(GPU_Target *target, int outputWidth, int outputHeight, Uint32 nowMs) {
+    static const int dirs[4][2] = {
+        { 0, -1 },
+        { 1,  0 },
+        { 0,  1 },
+        { -1, 0 }
+    };
+
+    if (!ensureGpuWaterEffectShader()) {
+        return;
+    }
+
+    GPU_ActivateShaderProgram(waterEffectShaderProgram, &waterEffectShaderBlock);
+    GPU_SetUniformf(waterEffectTimeLocation, nowMs / 1000.0f);
+
+    for (int x = STAT_BAR_WIDTH + 1; x < STAT_BAR_WIDTH + 1 + DCOLS; x++) {
+        for (int y = MESSAGE_LINES; y < MESSAGE_LINES + DROWS; y++) {
+            ScreenTile *tile = &screenTiles[y][x];
+            if (!screenTileCanReceiveVisualEffect(tile, x, y)
+                || !screenTileIsWaterSurface(tile, x, y)) {
+                continue;
+            }
+
+            GPU_Rect rect = gpuScreenCellRect(x, y, outputWidth, outputHeight);
+            if (rect.w <= 0 || rect.h <= 0) {
+                continue;
+            }
+
+            float cell[2] = {
+                (float)(tile->mapX >= 0 ? tile->mapX : x),
+                (float)(tile->mapY >= 0 ? tile->mapY : y)
+            };
+            float edgeMask[4] = { 0, 0, 0, 0 };
+            for (int i = 0; i < 4; i++) {
+                int neighborX = x + dirs[i][0];
+                int neighborY = y + dirs[i][1];
+                boolean neighborIsWater = false;
+                if (screenCellIsDungeonMap(neighborX, neighborY)) {
+                    ScreenTile *neighbor = &screenTiles[neighborY][neighborX];
+                    neighborIsWater = screenTileCanReceiveVisualEffect(neighbor, neighborX, neighborY)
+                        && screenTileIsWaterSurface(neighbor, neighborX, neighborY);
+                }
+                if (!neighborIsWater) {
+                    if (dirs[i][0] < 0) edgeMask[0] = 1;
+                    if (dirs[i][0] > 0) edgeMask[1] = 1;
+                    if (dirs[i][1] < 0) edgeMask[2] = 1;
+                    if (dirs[i][1] > 0) edgeMask[3] = 1;
+                }
+            }
+            GPU_SetUniformfv(waterEffectCellLocation, 2, 1, cell);
+            GPU_SetUniformfv(waterEffectEdgeMaskLocation, 4, 1, edgeMask);
+            renderGpuEffectRect(target, waterEffectImage, rect);
+        }
+    }
+
+    GPU_ActivateShaderProgram(0, NULL);
 }
 
 
@@ -1077,8 +1793,13 @@ static void renderGpuFluidShimmer(GPU_Target *target, int outputWidth, int outpu
 }
 
 
-static void renderGpuLightHalos(GPU_Target *target, int outputWidth, int outputHeight, Uint32 nowMs) {
-    GPU_SetShapeBlendMode(GPU_BLEND_NORMAL);
+static void renderGpuEmissiveGlowMap(GPU_Target *target, int outputWidth, int outputHeight, Uint32 nowMs) {
+    if (target == NULL) {
+        return;
+    }
+
+    GPU_ClearRGBA(target, 0, 0, 0, 0);
+    GPU_SetShapeBlendMode(GPU_BLEND_ADD);
     GPU_SetShapeBlending(true);
 
     for (int sourceX = STAT_BAR_WIDTH + 1; sourceX < STAT_BAR_WIDTH + 1 + DCOLS; sourceX++) {
@@ -1093,40 +1814,32 @@ static void renderGpuLightHalos(GPU_Target *target, int outputWidth, int outputH
                 continue;
             }
 
+            GPU_Rect sourceRect = gpuScreenCellRect(sourceX, sourceY, outputWidth, outputHeight);
+            if (sourceRect.w <= 0 || sourceRect.h <= 0) {
+                continue;
+            }
+
             double flicker = 1.0 + (spec.flicker / 100.0) * sin(nowMs * 0.012 + sourceX * 1.37 + sourceY * 0.91);
-            int radius = min(spec.radius, LIGHT_HALO_MAX_RADIUS);
+            float centerX = sourceRect.x + sourceRect.w * 0.5f;
+            float centerY = sourceRect.y + sourceRect.h * 0.5f;
+            float cellSize = max(sourceRect.w, sourceRect.h);
+            float radiusPixels = cellSize * (min(spec.radius, LIGHT_HALO_MAX_RADIUS) + EMISSIVE_GLOW_RADIUS_PAD);
 
-            for (int dy = -radius; dy <= radius; dy++) {
-                for (int dx = -radius; dx <= radius; dx++) {
-                    int targetX = sourceX + dx;
-                    int targetY = sourceY + dy;
-                    int distance = abs(dx) + abs(dy);
-                    if (distance > radius || !screenCellIsDungeonMap(targetX, targetY)) {
-                        continue;
-                    }
-
-                    ScreenTile *targetTile = &screenTiles[targetY][targetX];
-                    if (!screenTileCanReceiveVisualEffect(targetTile, targetX, targetY)
-                        || screenTileIsChasm(targetTile, targetX, targetY)) {
-                        continue;
-                    }
-
-                    double falloff = 1.0 - ((double)distance / (radius + 1));
-                    Uint8 alpha = (Uint8)min(255, max(0, round(spec.alpha * flicker * falloff)));
-                    if (alpha == 0) {
-                        continue;
-                    }
-
-                    GPU_Rect rect = gpuScreenCellRect(targetX, targetY, outputWidth, outputHeight);
-                    if (rect.w <= 0 || rect.h <= 0) {
-                        continue;
-                    }
-
-                    GPU_RectangleFilled2(target, rect, gpuByteColor(spec.red, spec.green, spec.blue, alpha));
+            for (int layer = EMISSIVE_GLOW_LAYERS; layer >= 1; layer--) {
+                float layerT = layer / (float)EMISSIVE_GLOW_LAYERS;
+                float radius = max(1.0f, radiusPixels * layerT);
+                double layerStrength = 0.20 + (1.0 - layerT) * 0.75;
+                Uint8 alpha = (Uint8)min(255, max(0, round(spec.alpha * EMISSIVE_GLOW_ALPHA_SCALE * flicker * layerStrength)));
+                if (alpha == 0) {
+                    continue;
                 }
+
+                GPU_CircleFilled(target, centerX, centerY, radius, gpuByteColor(spec.red, spec.green, spec.blue, alpha));
             }
         }
     }
+
+    GPU_SetShapeBlendMode(GPU_BLEND_NORMAL);
 }
 
 
@@ -1159,32 +1872,57 @@ static void renderGpuChasmFogLightBleed(GPU_Target *target, GPU_Rect chasmRect, 
 }
 
 
-static void renderGpuChasmRimBand(GPU_Target *target, GPU_Rect tileRect, int dx, int dy) {
-    int depth = max(2, round((dx ? tileRect.w : tileRect.h) * CHASM_EDGE_RIM_PERCENT / 100.0));
+static void renderGpuChasmOcclusionLightBleed(GPU_Target *target, GPU_Rect chasmRect, int dx, int dy, short fogStatus) {
+    int depth = max(3, round((dx ? chasmRect.w : chasmRect.h) * CHASM_LIGHT_BLEED_PERCENT / 100.0));
     int band = max(1, (depth + 2) / 3);
-    const Uint8 alpha[3] = {105, 54, 22};
+    Uint8 base = lightValueForReveal(fogStatus, 0);
 
     for (int i = 0; i < 3; i++) {
-        GPU_Rect shadow = tileRect;
+        GPU_Rect edge = chasmRect;
         if (dx < 0) {
-            shadow.x = tileRect.x + i * band;
-            shadow.w = min((float)band, tileRect.x + depth - shadow.x);
+            edge.x = chasmRect.x + i * band;
+            edge.w = min(band, chasmRect.x + depth - edge.x);
         } else if (dx > 0) {
-            shadow.x = tileRect.x + tileRect.w - (i + 1) * band;
-            shadow.w = min((float)band, tileRect.x + tileRect.w - shadow.x);
+            edge.x = chasmRect.x + chasmRect.w - (i + 1) * band;
+            edge.w = min(band, chasmRect.x + chasmRect.w - edge.x);
         } else if (dy < 0) {
-            shadow.y = tileRect.y + i * band;
-            shadow.h = min((float)band, tileRect.y + depth - shadow.y);
+            edge.y = chasmRect.y + i * band;
+            edge.h = min(band, chasmRect.y + depth - edge.y);
         } else if (dy > 0) {
-            shadow.y = tileRect.y + tileRect.h - (i + 1) * band;
-            shadow.h = min((float)band, tileRect.y + tileRect.h - shadow.y);
+            edge.y = chasmRect.y + chasmRect.h - (i + 1) * band;
+            edge.h = min(band, chasmRect.y + chasmRect.h - edge.y);
         }
 
-        if (shadow.w <= 0 || shadow.h <= 0) {
+        if (edge.w <= 0 || edge.h <= 0) {
             continue;
         }
 
-        GPU_RectangleFilled2(target, shadow, gpuByteColor(9, 12, 24, alpha[i]));
+        Uint8 value = (Uint8)max(10, base - 86 - i * 42);
+        GPU_RectangleFilled2(target, edge, gpuByteColor(value, value, value, 255));
+    }
+}
+
+
+static void renderGpuChasmDepthOcclusion(GPU_Target *target, int outputWidth, int outputHeight) {
+    GPU_SetShapeBlendMode(GPU_BLEND_NORMAL);
+    GPU_SetShapeBlending(true);
+
+    for (int x = STAT_BAR_WIDTH + 1; x < STAT_BAR_WIDTH + 1 + DCOLS; x++) {
+        for (int y = MESSAGE_LINES; y < MESSAGE_LINES + DROWS; y++) {
+            ScreenTile *tile = &screenTiles[y][x];
+            if (!screenTileCastsChasmShadow(tile, x, y)) {
+                continue;
+            }
+
+            GPU_Rect rect = gpuScreenCellRect(x, y, outputWidth, outputHeight);
+            if (rect.w <= 0 || rect.h <= 0) {
+                continue;
+            }
+
+            int neighborCount = chasmInteriorNeighborCount(x, y);
+            Uint8 alpha = (Uint8)min(150, CHASM_OCCLUSION_ALPHA_BASE + neighborCount * CHASM_OCCLUSION_ALPHA_STEP);
+            GPU_RectangleFilled2(target, rect, gpuByteColor(0, 1, 5, alpha));
+        }
     }
 }
 
@@ -1251,7 +1989,6 @@ static void renderGpuChasmEdgeShadows(GPU_Target *target, int outputWidth, int o
 
                 ScreenTile *neighbor = &screenTiles[neighborY][neighborX];
                 if (screenTileCanReceiveChasmShadow(neighbor, neighborX, neighborY)) {
-                    renderGpuChasmRimBand(target, tileRect, dirs[i][0], dirs[i][1]);
                     renderGpuChasmFloorFalloffBand(
                         target,
                         gpuScreenCellRect(neighborX, neighborY, outputWidth, outputHeight),
@@ -1264,7 +2001,7 @@ static void renderGpuChasmEdgeShadows(GPU_Target *target, int outputWidth, int o
 }
 
 
-static void renderGpuWallFogMask(GPU_Target *target, GPU_Rect tileRect, int x, int y) {
+static GPU_Rect gpuWallInteriorMaskRect(GPU_Rect tileRect, int x, int y) {
     boolean revealLeft = false;
     boolean revealRight = false;
     boolean revealUp = false;
@@ -1312,8 +2049,45 @@ static void renderGpuWallFogMask(GPU_Target *target, GPU_Rect tileRect, int x, i
     maskRect.y += top;
     maskRect.w -= left + right;
     maskRect.h -= top + bottom;
+    return maskRect;
+}
+
+
+static void renderGpuWallFogMask(GPU_Target *target, GPU_Rect tileRect, int x, int y) {
+    GPU_Rect maskRect = gpuWallInteriorMaskRect(tileRect, x, y);
     if (maskRect.w > 0 && maskRect.h > 0) {
         GPU_RectangleFilled2(target, maskRect, gpuByteColor(2, 3, 5, WALL_EDGE_CENTER_ALPHA));
+    }
+}
+
+
+static void renderGpuWallInteriorLightMask(GPU_Target *target, int outputWidth, int outputHeight) {
+    if (target == NULL) {
+        return;
+    }
+
+    GPU_SetShapeBlendMode(GPU_BLEND_NORMAL);
+    GPU_SetShapeBlending(true);
+
+    for (int x = STAT_BAR_WIDTH + 1; x < STAT_BAR_WIDTH + 1 + DCOLS; x++) {
+        for (int y = MESSAGE_LINES; y < MESSAGE_LINES + DROWS; y++) {
+            ScreenTile *tile = &screenTiles[y][x];
+            if (!screenTileHasDungeonContext(tile)
+                || screenTileDrawsUiOverlay(tile)
+                || !screenTileHasDungeonVisualContent(tile)
+                || !screenTileIsWall(tile, x, y)) {
+                continue;
+            }
+
+            GPU_Rect maskRect = gpuWallInteriorMaskRect(gpuScreenCellRect(x, y, outputWidth, outputHeight), x, y);
+            if (maskRect.w > 0 && maskRect.h > 0) {
+                GPU_RectangleFilled2(target, maskRect, gpuByteColor(
+                    WALL_EDGE_CENTER_LIGHT_VALUE,
+                    WALL_EDGE_CENTER_LIGHT_VALUE,
+                    WALL_EDGE_CENTER_LIGHT_VALUE,
+                    255));
+            }
+        }
     }
 }
 
@@ -1417,6 +2191,575 @@ static void renderGpuFogLightOverlay(GPU_Target *target, int outputWidth, int ou
 }
 
 
+static Uint8 lightValueForReveal(short fogStatus, int distanceFromPlayer) {
+    switch (fogStatus) {
+        case FOG_STATUS_VISIBLE: {
+            int falloff = max(0, distanceFromPlayer - 1) * 10;
+            return (Uint8)max(AMBIENT_VISIBLE_LIGHT_MIN, AMBIENT_VISIBLE_LIGHT_MAX - falloff);
+        }
+        case FOG_STATUS_REMEMBERED:
+            return 26;
+        case FOG_STATUS_MAGIC_MAPPED:
+            return 22;
+        default:
+            return 8;
+    }
+}
+
+
+static boolean findGpuPlayerScreenCell(int *playerX, int *playerY) {
+    for (int x = STAT_BAR_WIDTH + 1; x < STAT_BAR_WIDTH + 1 + DCOLS; x++) {
+        for (int y = MESSAGE_LINES; y < MESSAGE_LINES + DROWS; y++) {
+            ScreenTile *tile = &screenTiles[y][x];
+            if (tile->charIndex == G_PLAYER_TILE_INDEX || foggedVisualCharIndex(tile) == G_PLAYER_TILE_INDEX) {
+                *playerX = x;
+                *playerY = y;
+                return true;
+            }
+        }
+    }
+
+    return false;
+}
+
+
+static int clampDirection(int delta) {
+    if (delta < 0) {
+        return -1;
+    }
+    if (delta > 0) {
+        return 1;
+    }
+    return 0;
+}
+
+
+static void updateGpuPlayerLightDirection(boolean hasPlayer, int playerX, int playerY) {
+    if (!hasPlayer) {
+        return;
+    }
+
+    if (lastGpuPlayerX >= 0 && lastGpuPlayerY >= 0) {
+        int dx = clampDirection(playerX - lastGpuPlayerX);
+        int dy = clampDirection(playerY - lastGpuPlayerY);
+        if (dx != 0 || dy != 0) {
+            gpuFlashlightDx = dx;
+            gpuFlashlightDy = dy;
+        }
+    }
+
+    lastGpuPlayerX = playerX;
+    lastGpuPlayerY = playerY;
+}
+
+
+static void renderGpuLightRect(GPU_Target *target, GPU_Rect rect, Uint8 value) {
+    if (rect.w <= 0 || rect.h <= 0) {
+        return;
+    }
+    GPU_RectangleFilled2(target, rect, gpuByteColor(value, value, value, 255));
+}
+
+
+static boolean gpuFlashlightCellBlocksLight(int x, int y) {
+    if (!screenCellIsDungeonMap(x, y)) {
+        return true;
+    }
+
+    ScreenTile *tile = &screenTiles[y][x];
+    if (!screenTileHasDungeonContext(tile) || screenTileDrawsUiOverlay(tile)) {
+        return true;
+    }
+
+    return screenTileIsWall(tile, x, y) || screenTileIsChasm(tile, x, y);
+}
+
+
+static boolean gpuFlashlightHasLineOfSight(int playerX, int playerY, int targetX, int targetY) {
+    int steps = max(abs(targetX - playerX), abs(targetY - playerY));
+    if (steps <= 1) {
+        return true;
+    }
+
+    for (int step = 1; step < steps; step++) {
+        int x = playerX + round((targetX - playerX) * (step / (double)steps));
+        int y = playerY + round((targetY - playerY) * (step / (double)steps));
+        if (gpuFlashlightCellBlocksLight(x, y)) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+
+static boolean gpuFlashlightOffsetInBounds(int dx, int dy) {
+    return dx >= -FLASHLIGHT_RANGE_CELLS
+        && dx <= FLASHLIGHT_RANGE_CELLS
+        && dy >= -FLASHLIGHT_RANGE_CELLS
+        && dy <= FLASHLIGHT_RANGE_CELLS;
+}
+
+
+static int gpuFlashlightReachableIndex(int dx, int dy) {
+    return (dy + FLASHLIGHT_RANGE_CELLS) * FLASHLIGHT_GRID_DIAMETER + (dx + FLASHLIGHT_RANGE_CELLS);
+}
+
+
+static boolean gpuFlashlightCellIsReachable(const boolean *reachableCells, int dx, int dy) {
+    if (!gpuFlashlightOffsetInBounds(dx, dy)) {
+        return false;
+    }
+
+    return reachableCells[gpuFlashlightReachableIndex(dx, dy)];
+}
+
+
+static boolean gpuFlashlightConeContainsCell(int dx, int dy, double directionX, double directionY, double *projectionOut, double *perpendicularOut, double *coneHalfWidthOut) {
+    double projection = dx * directionX + dy * directionY;
+    if (projection <= 0.0 || projection > FLASHLIGHT_RANGE_CELLS) {
+        return false;
+    }
+
+    double distanceSquared = dx * dx + dy * dy;
+    double perpendicularSquared = max(0.0, distanceSquared - projection * projection);
+    double perpendicular = sqrt(perpendicularSquared);
+    double coneHalfWidth = 0.30 + projection * FLASHLIGHT_WIDTH_PERCENT / 100.0;
+    if (perpendicular > coneHalfWidth) {
+        return false;
+    }
+
+    if (projectionOut != NULL) {
+        *projectionOut = projection;
+    }
+    if (perpendicularOut != NULL) {
+        *perpendicularOut = perpendicular;
+    }
+    if (coneHalfWidthOut != NULL) {
+        *coneHalfWidthOut = coneHalfWidth;
+    }
+    return true;
+}
+
+
+static void computeGpuFlashlightReachableCells(boolean *reachableCells, int playerX, int playerY, double directionX, double directionY) {
+    static const int dirs[4][2] = {
+        { 0, -1 },
+        { 1,  0 },
+        { 0,  1 },
+        { -1, 0 }
+    };
+    int queueDx[FLASHLIGHT_GRID_DIAMETER * FLASHLIGHT_GRID_DIAMETER];
+    int queueDy[FLASHLIGHT_GRID_DIAMETER * FLASHLIGHT_GRID_DIAMETER];
+    int head = 0;
+    int tail = 0;
+
+    for (int i = 0; i < FLASHLIGHT_GRID_DIAMETER * FLASHLIGHT_GRID_DIAMETER; i++) {
+        reachableCells[i] = false;
+    }
+
+    reachableCells[gpuFlashlightReachableIndex(0, 0)] = true;
+    queueDx[tail] = 0;
+    queueDy[tail] = 0;
+    tail++;
+
+    while (head < tail) {
+        int dx = queueDx[head];
+        int dy = queueDy[head];
+        head++;
+
+        for (int i = 0; i < 4; i++) {
+            int nextDx = dx + dirs[i][0];
+            int nextDy = dy + dirs[i][1];
+            if (!gpuFlashlightOffsetInBounds(nextDx, nextDy)
+                || gpuFlashlightCellIsReachable(reachableCells, nextDx, nextDy)
+                || !gpuFlashlightConeContainsCell(nextDx, nextDy, directionX, directionY, NULL, NULL, NULL)) {
+                continue;
+            }
+
+            int x = playerX + nextDx;
+            int y = playerY + nextDy;
+            if (gpuFlashlightCellBlocksLight(x, y)
+                || !gpuFlashlightHasLineOfSight(playerX, playerY, x, y)) {
+                continue;
+            }
+
+            reachableCells[gpuFlashlightReachableIndex(nextDx, nextDy)] = true;
+            queueDx[tail] = nextDx;
+            queueDy[tail] = nextDy;
+            tail++;
+        }
+    }
+}
+
+
+static Uint8 gpuFlashlightValueForCell(double projection, double perpendicular, double coneHalfWidth) {
+    double distanceFade = projection / FLASHLIGHT_RANGE_CELLS;
+    double edgeFade = coneHalfWidth <= 0.0 ? 1.0 : perpendicular / coneHalfWidth;
+    int value = round(FLASHLIGHT_MAX_VALUE * (1.0 - distanceFade * 0.48) * (1.0 - edgeFade * 0.32));
+    return (Uint8)max(FLASHLIGHT_MIN_VALUE, min(FLASHLIGHT_MAX_VALUE, value));
+}
+
+
+static void renderGpuPlayerFlashlightCone(
+    GPU_Target *target,
+    int outputWidth,
+    int outputHeight,
+    boolean hasPlayer,
+    int playerX,
+    int playerY)
+{
+    if (!hasPlayer || (gpuFlashlightDx == 0 && gpuFlashlightDy == 0)) {
+        return;
+    }
+
+    double directionLength = sqrt(gpuFlashlightDx * gpuFlashlightDx + gpuFlashlightDy * gpuFlashlightDy);
+    if (directionLength <= 0.0) {
+        return;
+    }
+
+    double directionX = gpuFlashlightDx / directionLength;
+    double directionY = gpuFlashlightDy / directionLength;
+    boolean reachableCells[FLASHLIGHT_GRID_DIAMETER * FLASHLIGHT_GRID_DIAMETER];
+    computeGpuFlashlightReachableCells(reachableCells, playerX, playerY, directionX, directionY);
+
+    GPU_SetShapeBlendMode(GPU_BLEND_ADD);
+    GPU_SetShapeBlending(true);
+
+    for (int dx = -FLASHLIGHT_RANGE_CELLS; dx <= FLASHLIGHT_RANGE_CELLS; dx++) {
+        for (int dy = -FLASHLIGHT_RANGE_CELLS; dy <= FLASHLIGHT_RANGE_CELLS; dy++) {
+            if (dx == 0 && dy == 0) {
+                continue;
+            }
+
+            int x = playerX + dx;
+            int y = playerY + dy;
+            if (!screenCellIsDungeonMap(x, y)) {
+                continue;
+            }
+
+            ScreenTile *tile = &screenTiles[y][x];
+            if (!screenTileCanReceiveFlashlight(tile, x, y)) {
+                continue;
+            }
+
+            if (!gpuFlashlightCellIsReachable(reachableCells, dx, dy)) {
+                continue;
+            }
+
+            double projection;
+            double perpendicular;
+            double coneHalfWidth;
+            if (!gpuFlashlightConeContainsCell(dx, dy, directionX, directionY, &projection, &perpendicular, &coneHalfWidth)) {
+                continue;
+            }
+
+            GPU_Rect rect = gpuScreenCellRect(x, y, outputWidth, outputHeight);
+            renderGpuLightRect(target, rect, gpuFlashlightValueForCell(projection, perpendicular, coneHalfWidth));
+        }
+    }
+
+    GPU_SetShapeBlendMode(GPU_BLEND_NORMAL);
+}
+
+
+static void renderGpuPlayerFlashlightGlow(
+    GPU_Target *target,
+    int outputWidth,
+    int outputHeight,
+    boolean hasPlayer,
+    int playerX,
+    int playerY)
+{
+    if (!hasPlayer || target == NULL || (gpuFlashlightDx == 0 && gpuFlashlightDy == 0)) {
+        return;
+    }
+
+    double directionLength = sqrt(gpuFlashlightDx * gpuFlashlightDx + gpuFlashlightDy * gpuFlashlightDy);
+    if (directionLength <= 0.0) {
+        return;
+    }
+
+    double directionX = gpuFlashlightDx / directionLength;
+    double directionY = gpuFlashlightDy / directionLength;
+    boolean reachableCells[FLASHLIGHT_GRID_DIAMETER * FLASHLIGHT_GRID_DIAMETER];
+    computeGpuFlashlightReachableCells(reachableCells, playerX, playerY, directionX, directionY);
+
+    GPU_SetShapeBlendMode(GPU_BLEND_ADD);
+    GPU_SetShapeBlending(true);
+
+    for (int dx = -FLASHLIGHT_RANGE_CELLS; dx <= FLASHLIGHT_RANGE_CELLS; dx++) {
+        for (int dy = -FLASHLIGHT_RANGE_CELLS; dy <= FLASHLIGHT_RANGE_CELLS; dy++) {
+            if (dx == 0 && dy == 0 || !gpuFlashlightCellIsReachable(reachableCells, dx, dy)) {
+                continue;
+            }
+
+            int x = playerX + dx;
+            int y = playerY + dy;
+            if (!screenCellIsDungeonMap(x, y)) {
+                continue;
+            }
+
+            ScreenTile *tile = &screenTiles[y][x];
+            if (!screenTileCanReceiveFlashlight(tile, x, y)) {
+                continue;
+            }
+
+            double projection;
+            double perpendicular;
+            double coneHalfWidth;
+            if (!gpuFlashlightConeContainsCell(dx, dy, directionX, directionY, &projection, &perpendicular, &coneHalfWidth)) {
+                continue;
+            }
+
+            Uint8 value = gpuFlashlightValueForCell(projection, perpendicular, coneHalfWidth);
+            Uint8 alpha = (Uint8)max(6, min(48, round((value - FLASHLIGHT_MIN_VALUE) * 0.24)));
+            GPU_Rect rect = gpuScreenCellRect(x, y, outputWidth, outputHeight);
+            float radius = max(rect.w, rect.h) * (0.38f + (float)(1.0 - projection / FLASHLIGHT_RANGE_CELLS) * 0.12f);
+            GPU_CircleFilled(
+                target,
+                rect.x + rect.w * 0.5f,
+                rect.y + rect.h * 0.5f,
+                max(1.0f, radius),
+                gpuByteColor(198, 224, 255, alpha));
+        }
+    }
+
+    GPU_SetShapeBlendMode(GPU_BLEND_NORMAL);
+}
+
+
+static void renderGpuOcclusionLightMap(GPU_Target *target, int outputWidth, int outputHeight) {
+    static const int dirs[4][2] = {
+        { 0, -1 },
+        { 1,  0 },
+        { 0,  1 },
+        { -1, 0 }
+    };
+
+    int playerX = 0;
+    int playerY = 0;
+    boolean hasPlayer = findGpuPlayerScreenCell(&playerX, &playerY);
+    updateGpuPlayerLightDirection(hasPlayer, playerX, playerY);
+
+    SDL_Rect mapRect;
+    mapRect.x = (STAT_BAR_WIDTH + 1) * outputWidth / COLS;
+    mapRect.y = MESSAGE_LINES * outputHeight / ROWS;
+    mapRect.w = ((STAT_BAR_WIDTH + 1 + DCOLS) * outputWidth / COLS) - mapRect.x;
+    mapRect.h = ((MESSAGE_LINES + DROWS) * outputHeight / ROWS) - mapRect.y;
+
+    GPU_ClearRGBA(target, 255, 255, 255, 255);
+    GPU_SetShapeBlendMode(GPU_BLEND_NORMAL);
+    GPU_SetShapeBlending(true);
+    renderGpuLightRect(target, gpuRectFromSdlRect(mapRect), 8);
+
+    for (int x = STAT_BAR_WIDTH + 1; x < STAT_BAR_WIDTH + 1 + DCOLS; x++) {
+        for (int y = MESSAGE_LINES; y < MESSAGE_LINES + DROWS; y++) {
+            ScreenTile *tile = &screenTiles[y][x];
+            if (screenTileHasDungeonContext(tile)
+                && !screenTileDrawsUiOverlay(tile)
+                && (tile->terrainCharIndex >= 256 || tile->fogStatus != FOG_STATUS_VISIBLE)) {
+                continue;
+            }
+
+            renderGpuLightRect(target, gpuScreenCellRect(x, y, outputWidth, outputHeight), 255);
+        }
+    }
+
+    for (int x = STAT_BAR_WIDTH + 1; x < STAT_BAR_WIDTH + 1 + DCOLS; x++) {
+        int tileWidth = ((x+1) * outputWidth / COLS) - (x * outputWidth / COLS);
+        if (tileWidth == 0) continue;
+
+        for (int y = MESSAGE_LINES; y < MESSAGE_LINES + DROWS; y++) {
+            int tileHeight = ((y+1) * outputHeight / ROWS) - (y * outputHeight / ROWS);
+            if (tileHeight == 0) continue;
+
+            ScreenTile *tile = &screenTiles[y][x];
+            if (!screenTileCanRevealFog(tile, x, y)) {
+                continue;
+            }
+
+            int distance = hasPlayer ? max(abs(x - playerX), abs(y - playerY)) : 0;
+            Uint8 value = lightValueForReveal(tile->fogStatus, distance);
+            int bleedPercent = wallEdgeBleedPercentForReveal(tile->fogStatus) + 6;
+            int bleedX = max(1, round(tileWidth * bleedPercent / 100.0));
+            int bleedY = max(1, round(tileHeight * bleedPercent / 100.0));
+            SDL_Rect reveal;
+            reveal.x = x * outputWidth / COLS - bleedX;
+            reveal.y = y * outputHeight / ROWS - bleedY;
+            reveal.w = tileWidth + 2 * bleedX;
+            reveal.h = tileHeight + 2 * bleedY;
+            clipRectTo(&reveal, mapRect);
+
+            Uint8 edgeValue = (Uint8)max(18, value - 84);
+            renderGpuLightRect(target, gpuRectFromSdlRect(reveal), edgeValue);
+            renderGpuLightRect(target, gpuScreenCellRect(x, y, outputWidth, outputHeight), value);
+
+            for (int i = 0; i < 4; i++) {
+                int neighborX = x + dirs[i][0];
+                int neighborY = y + dirs[i][1];
+                if (!screenCellIsDungeonMap(neighborX, neighborY)) {
+                    continue;
+                }
+
+                ScreenTile *neighbor = &screenTiles[neighborY][neighborX];
+                if (!screenTileHasDungeonContext(neighbor)
+                    || screenTileDrawsUiOverlay(neighbor)
+                    || neighbor->fogStatus == FOG_STATUS_UNDISCOVERED
+                    || !screenTileIsChasm(neighbor, neighborX, neighborY)) {
+                    continue;
+                }
+
+                GPU_Rect chasmRect = gpuScreenCellRect(neighborX, neighborY, outputWidth, outputHeight);
+                renderGpuChasmOcclusionLightBleed(target, chasmRect, -dirs[i][0], -dirs[i][1], tile->fogStatus);
+            }
+        }
+    }
+
+    renderGpuPlayerFlashlightCone(target, outputWidth, outputHeight, hasPlayer, playerX, playerY);
+}
+
+
+static void renderGpuLightBlurPass(GPU_Image *sourceImage, GPU_Target *target, float offsetX, float offsetY, int outputWidth, int outputHeight, Uint8 clearRed, Uint8 clearGreen, Uint8 clearBlue, Uint8 clearAlpha) {
+    GPU_Rect dest = { 0, 0, (float)outputWidth, (float)outputHeight };
+    float texelOffset[2] = { offsetX, offsetY };
+
+    if (!lightBlurShaderReady || sourceImage == NULL || target == NULL) {
+        return;
+    }
+
+    GPU_ClearRGBA(target, clearRed, clearGreen, clearBlue, clearAlpha);
+    GPU_ActivateShaderProgram(lightBlurShaderProgram, &lightBlurShaderBlock);
+    GPU_SetUniformfv(lightBlurTexelOffsetLocation, 2, 1, texelOffset);
+    GPU_BlitRect(sourceImage, NULL, target, &dest);
+    GPU_ActivateShaderProgram(0, NULL);
+}
+
+
+static float gpuFogBlurRadiusPixels(int outputExtent, int cellCount) {
+    if (outputExtent <= 0 || cellCount <= 0) {
+        return 1.0f;
+    }
+
+    return max(2, round((outputExtent / (float)cellCount) * FOG_BLUR_CELL_RADIUS_PERCENT / 100.0f));
+}
+
+
+static GPU_Image *renderGpuBlurredLightMap(int outputWidth, int outputHeight) {
+    if (!lightBlurShaderReady
+        || lightImage == NULL
+        || lightBlurImageA == NULL
+        || lightBlurImageB == NULL
+        || lightBlurImageA->target == NULL
+        || lightBlurImageB->target == NULL) {
+        return lightImage;
+    }
+
+    float blurRadiusX = gpuFogBlurRadiusPixels(outputWidth, COLS);
+    float blurRadiusY = gpuFogBlurRadiusPixels(outputHeight, ROWS);
+    renderGpuLightBlurPass(lightImage, lightBlurImageA->target, blurRadiusX / outputWidth, 0.0f, outputWidth, outputHeight, 8, 8, 8, 255);
+    renderGpuLightBlurPass(lightBlurImageA, lightBlurImageB->target, 0.0f, blurRadiusY / outputHeight, outputWidth, outputHeight, 8, 8, 8, 255);
+    return lightBlurImageB;
+}
+
+
+static GPU_Image *renderGpuBlurredGlowMap(int outputWidth, int outputHeight) {
+    if (!lightBlurShaderReady
+        || glowImage == NULL
+        || glowBlurImageA == NULL
+        || glowBlurImageB == NULL
+        || glowBlurImageA->target == NULL
+        || glowBlurImageB->target == NULL) {
+        return glowImage;
+    }
+
+    float blurRadiusX = gpuFogBlurRadiusPixels(outputWidth, COLS);
+    float blurRadiusY = gpuFogBlurRadiusPixels(outputHeight, ROWS);
+    renderGpuLightBlurPass(glowImage, glowBlurImageA->target, blurRadiusX / outputWidth, 0.0f, outputWidth, outputHeight, 0, 0, 0, 0);
+    renderGpuLightBlurPass(glowBlurImageA, glowBlurImageB->target, 0.0f, blurRadiusY / outputHeight, outputWidth, outputHeight, 0, 0, 0, 0);
+    return glowBlurImageB;
+}
+
+
+static void renderGpuAmbientParticles(GPU_Target *target, int outputWidth, int outputHeight, Uint32 nowMs) {
+    if (target == NULL || GpuTextures[0] == NULL || !ensureGpuAmbientParticleShader()) {
+        return;
+    }
+
+    GPU_SetShapeBlendMode(GPU_BLEND_ADD);
+    GPU_SetShapeBlending(true);
+
+    for (int i = 0; i < AMBIENT_PARTICLE_MAX; i++) {
+        AmbientParticle *particle = &ambientParticles[i];
+        if (!particle->active) {
+            continue;
+        }
+
+        double alpha = ambientParticleAlpha(particle, nowMs);
+        if (alpha <= 0) {
+            continue;
+        }
+
+        double elapsed = (double)(nowMs - particle->birthMs);
+        double progress = particle->durationMs == 0 ? 1.0 : min(1.0, max(0.0, elapsed / particle->durationMs));
+        double tileX = particle->x + particle->vx * elapsed;
+        double tileY = particle->y + particle->vy * elapsed;
+        int cellX = (int)floor(tileX);
+        int cellY = (int)floor(tileY);
+        if (cellX < 0 || cellX >= COLS || cellY < 0 || cellY >= ROWS
+            || !ambientTileCanHostParticle(&screenTiles[cellY][cellX], cellX, cellY)) {
+            continue;
+        }
+
+        double screenX = tileX * outputWidth / COLS;
+        double screenY = tileY * outputHeight / ROWS;
+        int cellWidth = max(1, outputWidth / COLS);
+        int cellHeight = max(1, outputHeight / ROWS);
+        int size = max(AMBIENT_GPU_PARTICLE_MIN_SIZE, round(min(cellWidth, cellHeight) * AMBIENT_GPU_PARTICLE_SIZE_SCALE));
+        Uint8 red = max(particle->red, 110);
+        Uint8 green = max(particle->green, 105);
+        Uint8 blue = max(particle->blue, 130);
+        Uint8 alphaByte = (Uint8)max(0, min(255, round(alpha * 255)));
+
+        GPU_Rect dest;
+        dest.w = (float)size;
+        dest.h = (float)size;
+        dest.x = (float)round(screenX - size * 0.50);
+        dest.y = (float)round(screenY - size * 0.50);
+
+        GPU_SetRGBA(GpuTextures[0], red, green, blue, alphaByte);
+        GPU_ActivateShaderProgram(ambientParticleShaderProgram, &ambientParticleShaderBlock);
+        GPU_SetUniformf(ambientParticleProgressLocation, (float)progress);
+        renderGpuTileIndex(target, GpuTextures[0], particle->glyph, dest, 0);
+        GPU_ActivateShaderProgram(0, NULL);
+    }
+
+    GPU_SetRGBA(GpuTextures[0], 255, 255, 255, 255);
+    GPU_SetShapeBlendMode(GPU_BLEND_NORMAL);
+}
+
+
+static void renderGpuSceneWithOcclusionShader(GPU_Target *target, int outputWidth, int outputHeight, GPU_Image *lightSourceImage, GPU_Image *glowSourceImage) {
+    GPU_Rect dest = { 0, 0, (float)outputWidth, (float)outputHeight };
+
+    GPU_ClearRGB(target, 0, 0, 0);
+    if (sceneImage == NULL) {
+        return;
+    }
+
+    if (occlusionShaderReady && lightSourceImage != NULL && glowSourceImage != NULL) {
+        GPU_ActivateShaderProgram(occlusionShaderProgram, &occlusionShaderBlock);
+        GPU_SetShaderImage(lightSourceImage, occlusionLightTexLocation, 1);
+        GPU_SetShaderImage(glowSourceImage, occlusionGlowTexLocation, 2);
+        GPU_BlitRect(sceneImage, NULL, target, &dest);
+        GPU_ActivateShaderProgram(0, NULL);
+        return;
+    }
+
+    GPU_BlitRect(sceneImage, NULL, target, &dest);
+}
+
+
 static void updateScreenWithSdlGpu(void) {
     int outputWidth, outputHeight;
     SDL_GL_GetDrawableSize(Win, &outputWidth, &outputHeight);
@@ -1431,7 +2774,13 @@ static void updateScreenWithSdlGpu(void) {
     if (target == NULL) return;
 
     createGpuTextures(outputWidth, outputHeight);
+    boolean useOcclusionShader = ensureGpuOcclusionResources(outputWidth, outputHeight);
+    GPU_Target *windowTarget = target;
+    GPU_Target *sceneTarget = useOcclusionShader ? sceneImage->target : target;
+    target = sceneTarget;
+
     Uint32 nowMs = SDL_GetTicks();
+    updateAmbientParticles(nowMs);
     GPU_ClearRGB(target, 0, 0, 0);
 
     for (int step = -1; step < numTextures; step++) {
@@ -1519,10 +2868,29 @@ static void updateScreenWithSdlGpu(void) {
         }
     }
 
+    renderGpuVegetationSway(target, outputWidth, outputHeight, nowMs);
+    renderGpuWaterCaustics(target, outputWidth, outputHeight, nowMs);
     renderGpuFluidShimmer(target, outputWidth, outputHeight, nowMs);
+    renderGpuChasmDepthOcclusion(target, outputWidth, outputHeight);
     renderGpuChasmEdgeShadows(target, outputWidth, outputHeight);
-    renderGpuFogLightOverlay(target, outputWidth, outputHeight);
-    renderGpuLightHalos(target, outputWidth, outputHeight, nowMs);
+
+    if (useOcclusionShader) {
+        renderGpuOcclusionLightMap(lightImage->target, outputWidth, outputHeight);
+        renderGpuEmissiveGlowMap(glowImage->target, outputWidth, outputHeight, nowMs);
+        int glowPlayerX = 0;
+        int glowPlayerY = 0;
+        boolean glowHasPlayer = findGpuPlayerScreenCell(&glowPlayerX, &glowPlayerY);
+        renderGpuPlayerFlashlightGlow(glowImage->target, outputWidth, outputHeight, glowHasPlayer, glowPlayerX, glowPlayerY);
+        GPU_Image *blurredLightImage = renderGpuBlurredLightMap(outputWidth, outputHeight);
+        GPU_Image *blurredGlowImage = renderGpuBlurredGlowMap(outputWidth, outputHeight);
+        renderGpuWallInteriorLightMask(blurredLightImage->target, outputWidth, outputHeight);
+        target = windowTarget;
+        renderGpuSceneWithOcclusionShader(target, outputWidth, outputHeight, blurredLightImage, blurredGlowImage);
+    } else {
+        renderGpuFogLightOverlay(target, outputWidth, outputHeight);
+    }
+
+    renderGpuAmbientParticles(target, outputWidth, outputHeight, nowMs);
     GPU_Flip(target);
 
     for (int y = 0; y < ROWS; y++) {
@@ -1607,6 +2975,16 @@ static boolean screenTileCanRevealFog(const ScreenTile *tile, int x, int y) {
 }
 
 
+static boolean screenTileCanReceiveFlashlight(const ScreenTile *tile, int x, int y) {
+    return screenTileHasDungeonContext(tile)
+        && !screenTileDrawsUiOverlay(tile)
+        && screenCellIsDungeonMap(x, y)
+        && screenTileHasDungeonVisualContent(tile)
+        && !screenTileIsWall(tile, x, y)
+        && !screenTileIsChasm(tile, x, y);
+}
+
+
 static boolean screenTileCanReceiveVisualEffect(const ScreenTile *tile, int x, int y) {
     return screenTileHasDungeonContext(tile)
         && !screenTileDrawsUiOverlay(tile)
@@ -1640,6 +3018,27 @@ static boolean screenTileIsFluidSurface(const ScreenTile *tile, int x, int y) {
         || visualIndex == G_BOG_TILE_INDEX
         || terrainIndex == G_LIQUID_TILE_INDEX
         || terrainIndex == G_BOG_TILE_INDEX;
+}
+
+
+static boolean tileIndexIsVegetation(short tileIndex) {
+    switch (tileIndex) {
+        case G_GRASS_TILE_INDEX:
+        case G_FOLIAGE_TILE_INDEX:
+        case G_BLOODWORT_STALK_TILE_INDEX:
+        case G_BLOODWORT_POD_TILE_INDEX:
+        case G_VINE_TILE_INDEX:
+        case G_LICHEN_TILE_INDEX:
+            return true;
+        default:
+            return false;
+    }
+}
+
+
+static boolean screenTileIsVegetationSurface(const ScreenTile *tile, int x, int y) {
+    return tileIndexIsVegetation(screenTileVariantVisualCharIndex(tile, x, y))
+        || tileIndexIsVegetation(screenTileVariantTerrainCharIndex(tile, x, y));
 }
 
 
@@ -1927,6 +3326,7 @@ static void updateAmbientParticles(Uint32 nowMs) {
 }
 
 
+#ifndef BROGUE_SDL_GPU
 static void renderChasmFogLightBleed(SDL_Renderer *renderer, SDL_Rect chasmRect, int dx, int dy, short fogStatus) {
     int depth = max(3, round((dx ? chasmRect.w : chasmRect.h) * CHASM_LIGHT_BLEED_PERCENT / 100.0));
     int band = max(1, (depth + 2) / 3);
@@ -1954,6 +3354,32 @@ static void renderChasmFogLightBleed(SDL_Renderer *renderer, SDL_Rect chasmRect,
         if (SDL_SetRenderDrawColor(renderer, 4, 6, 12, chasmFogAlphaForBand(fogStatus, i)) < 0) sdlfatal(__FILE__, __LINE__);
         if (SDL_RenderFillRect(renderer, &edge) < 0) sdlfatal(__FILE__, __LINE__);
     }
+}
+
+
+static void renderChasmDepthOcclusion(SDL_Renderer *renderer, int outputWidth, int outputHeight) {
+    if (SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND) < 0) sdlfatal(__FILE__, __LINE__);
+
+    for (int x = STAT_BAR_WIDTH + 1; x < STAT_BAR_WIDTH + 1 + DCOLS; x++) {
+        for (int y = MESSAGE_LINES; y < MESSAGE_LINES + DROWS; y++) {
+            ScreenTile *tile = &screenTiles[y][x];
+            if (!screenTileCastsChasmShadow(tile, x, y)) {
+                continue;
+            }
+
+            SDL_Rect rect = screenCellRect(x, y, outputWidth, outputHeight);
+            if (rect.w <= 0 || rect.h <= 0) {
+                continue;
+            }
+
+            int neighborCount = chasmInteriorNeighborCount(x, y);
+            Uint8 alpha = (Uint8)min(150, CHASM_OCCLUSION_ALPHA_BASE + neighborCount * CHASM_OCCLUSION_ALPHA_STEP);
+            if (SDL_SetRenderDrawColor(renderer, 0, 1, 5, alpha) < 0) sdlfatal(__FILE__, __LINE__);
+            if (SDL_RenderFillRect(renderer, &rect) < 0) sdlfatal(__FILE__, __LINE__);
+        }
+    }
+
+    if (SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE) < 0) sdlfatal(__FILE__, __LINE__);
 }
 
 
@@ -2136,6 +3562,7 @@ static void renderFogLightOverlay(SDL_Renderer *renderer, int outputWidth, int o
     SDL_DestroyTexture(overlay);
     if (SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE) < 0) sdlfatal(__FILE__, __LINE__);
 }
+#endif
 
 
 static boolean screenTileCanReceiveChasmShadow(const ScreenTile *tile, int x, int y) {
@@ -2156,37 +3583,37 @@ static boolean screenTileCastsChasmShadow(const ScreenTile *tile, int x, int y) 
 }
 
 
-static void renderChasmRimBand(SDL_Renderer *renderer, SDL_Rect tileRect, int dx, int dy) {
-    int depth = max(2, round((dx ? tileRect.w : tileRect.h) * CHASM_EDGE_RIM_PERCENT / 100.0));
-    int band = max(1, (depth + 2) / 3);
-    const Uint8 alpha[3] = {105, 54, 22};
+static int chasmInteriorNeighborCount(int x, int y) {
+    static const int dirs[8][2] = {
+        { -1, -1 },
+        {  0, -1 },
+        {  1, -1 },
+        { -1,  0 },
+        {  1,  0 },
+        { -1,  1 },
+        {  0,  1 },
+        {  1,  1 }
+    };
+    int count = 0;
 
-    for (int i = 0; i < 3; i++) {
-        SDL_Rect shadow = tileRect;
-        if (dx < 0) {
-            shadow.x = tileRect.x + i * band;
-            shadow.w = min(band, tileRect.x + depth - shadow.x);
-        } else if (dx > 0) {
-            shadow.x = tileRect.x + tileRect.w - (i + 1) * band;
-            shadow.w = min(band, tileRect.x + tileRect.w - shadow.x);
-        } else if (dy < 0) {
-            shadow.y = tileRect.y + i * band;
-            shadow.h = min(band, tileRect.y + depth - shadow.y);
-        } else if (dy > 0) {
-            shadow.y = tileRect.y + tileRect.h - (i + 1) * band;
-            shadow.h = min(band, tileRect.y + tileRect.h - shadow.y);
-        }
-
-        if (shadow.w <= 0 || shadow.h <= 0) {
+    for (int i = 0; i < 8; i++) {
+        int neighborX = x + dirs[i][0];
+        int neighborY = y + dirs[i][1];
+        if (!screenCellIsDungeonMap(neighborX, neighborY)) {
             continue;
         }
 
-        if (SDL_SetRenderDrawColor(renderer, 9, 12, 24, alpha[i]) < 0) sdlfatal(__FILE__, __LINE__);
-        if (SDL_RenderFillRect(renderer, &shadow) < 0) sdlfatal(__FILE__, __LINE__);
+        ScreenTile *neighbor = &screenTiles[neighborY][neighborX];
+        if (screenTileCastsChasmShadow(neighbor, neighborX, neighborY)) {
+            count++;
+        }
     }
+
+    return count;
 }
 
 
+#ifndef BROGUE_SDL_GPU
 static SDL_Rect screenCellRect(int x, int y, int outputWidth, int outputHeight) {
     SDL_Rect rect;
     rect.x = x * outputWidth / COLS;
@@ -2195,8 +3622,10 @@ static SDL_Rect screenCellRect(int x, int y, int outputWidth, int outputHeight) 
     rect.h = ((y+1) * outputHeight / ROWS) - rect.y;
     return rect;
 }
+#endif
 
 
+#ifndef BROGUE_SDL_GPU
 static void renderFluidShimmer(SDL_Renderer *renderer, int outputWidth, int outputHeight, Uint32 nowMs) {
     static const int dirs[4][2] = {
         { 0, -1 },
@@ -2409,12 +3838,6 @@ static void renderChasmEdgeShadows(SDL_Renderer *renderer, int outputWidth, int 
                 continue;
             }
 
-            SDL_Rect tileRect;
-            tileRect.x = x * outputWidth / COLS;
-            tileRect.y = y * outputHeight / ROWS;
-            tileRect.w = tileWidth;
-            tileRect.h = tileHeight;
-
             for (int i = 0; i < 4; i++) {
                 int neighborX = x + dirs[i][0];
                 int neighborY = y + dirs[i][1];
@@ -2424,7 +3847,6 @@ static void renderChasmEdgeShadows(SDL_Renderer *renderer, int outputWidth, int 
 
                 ScreenTile *neighbor = &screenTiles[neighborY][neighborX];
                 if (screenTileCanReceiveChasmShadow(neighbor, neighborX, neighborY)) {
-                    renderChasmRimBand(renderer, tileRect, dirs[i][0], dirs[i][1]);
                     SDL_Rect neighborRect = screenCellRect(neighborX, neighborY, outputWidth, outputHeight);
                     renderChasmFloorFalloffBand(renderer, neighborRect, -dirs[i][0], -dirs[i][1]);
                 }
@@ -2434,181 +3856,14 @@ static void renderChasmEdgeShadows(SDL_Renderer *renderer, int outputWidth, int 
 
     if (SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE) < 0) sdlfatal(__FILE__, __LINE__);
 }
+#endif
 
 
-/// Draws everything on screen.
-///
-/// OpenGL drivers don't like alternating between different textures too much, so we
-/// first draw the background colors then do 4 passes over the tiles, one pass per texture.
-///
-/// Some video drivers are quite inefficient, notably in virtual machines, so
-/// there is a new `--no-gpu` command-line parameter to disable hardware acceleration.
-/// The software renderer does not support HiDPI, though.
-///
-/// To improve performance of the software renderer, we don't redraw the whole screen but
-/// only the tiles that have changed recently (which is tracked with ScreenTile::needsRefresh).
-/// This works because, unlike the accelerated renderers, the software renderer draws on a
-/// single surface and doesn't do double-buffering.
-///
+/// Draws everything on screen through the SDL_gpu tile renderer.
 void updateScreen() {
     if (!Win) return;
 
-#ifdef BROGUE_SDL_GPU
     updateScreenWithSdlGpu();
-    return;
-#endif
-
-    SDL_Renderer *renderer = SDL_GetRenderer(Win);
-    if (!renderer) {
-        renderer = SDL_CreateRenderer(Win, -1, (softwareRendering ? SDL_RENDERER_SOFTWARE : 0));
-        if (!renderer) sdlfatal(__FILE__, __LINE__);
-
-        if (SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE) < 0) sdlfatal(__FILE__, __LINE__);
-
-        // see if we ended up using the software renderer or not
-        SDL_RendererInfo info;
-        if (SDL_GetRendererInfo(renderer, &info) < 0) sdlfatal(__FILE__, __LINE__);
-        softwareRendering = (strcmp(info.name, "software") == 0);
-    }
-
-    int outputWidth, outputHeight;
-    if (SDL_GetRendererOutputSize(renderer, &outputWidth, &outputHeight) < 0) sdlfatal(__FILE__, __LINE__);
-    if (outputWidth == 0 || outputHeight == 0) return;
-
-    createTextures(renderer, outputWidth, outputHeight);
-
-    if (!softwareRendering) {
-        // black out the frame (double-buffering invalidated it)
-        if (SDL_SetRenderDrawColor(renderer, 0, 0, 0, 0) < 0) sdlfatal(__FILE__, __LINE__);
-        if (SDL_RenderClear(renderer) < 0) sdlfatal(__FILE__, __LINE__);
-    }
-
-    // To please the OpenGL renderer, we'll proceed in 5 steps:
-    //  -1. background colors
-    //  0.  Textures[0]
-    //  1.  Textures[1]
-    //  2.  Textures[2]
-    //  3.  Textures[3]
-
-    for (int step = -1; step < numTextures; step++) {
-
-        for (int x = 0; x < COLS; x++) {
-            int tileWidth = ((x+1) * outputWidth / COLS) - (x * outputWidth / COLS);
-            if (tileWidth == 0) continue;
-
-            for (int y = 0; y < ROWS; y++) {
-                int tileHeight = ((y+1) * outputHeight / ROWS) - (y * outputHeight / ROWS);
-                if (tileHeight == 0) continue;
-
-                ScreenTile *tile = &screenTiles[y][x];
-                short visualCharIndex = foggedVisualCharIndex(tile);
-                boolean foggedBlankCell = !tile->uiOverlay
-                    && tile->fogStatus != FOG_STATUS_VISIBLE
-                    && visualCharIndex <= ' '
-                    && tile->terrainCharIndex < 256;
-
-                if (step < 0) {
-                    if (foggedBlankCell) {
-                        continue;
-                    }
-
-                    if (!softwareRendering && tile->backRed == 0 && tile->backGreen == 0 && tile->backBlue == 0) {
-                        continue; // SDL_RenderClear already painted everything black
-                    }
-
-                    SDL_Rect dest;
-                    dest.w = tileWidth;
-                    dest.h = tileHeight;
-                    dest.x = x * outputWidth / COLS;
-                    dest.y = y * outputHeight / ROWS;
-
-                    // paint the background
-                    if (SDL_SetRenderDrawColor(renderer,
-                        round(2.55 * tile->backRed),
-                        round(2.55 * tile->backGreen),
-                        round(2.55 * tile->backBlue), 255) < 0) sdlfatal(__FILE__, __LINE__);
-                    if (SDL_RenderFillRect(renderer, &dest) < 0) sdlfatal(__FILE__, __LINE__);
-
-                } else {
-                    int textureIndex = (numTextures < 4 ? 0 : (tileWidth > baseTileWidth ? 1 : 0) + (tileHeight > baseTileHeight ? 2 : 0));
-                    if (step != textureIndex) {
-                        continue; // this tile uses another texture and gets painted at another step
-                    }
-
-                    int variantX = tile->mapX >= 0 ? tile->mapX : x;
-                    int variantY = tile->mapY >= 0 ? tile->mapY : y;
-                    short charIndex = terrainVariantCharIndex(visualCharIndex, variantX, variantY, tile->depth);
-                    short underlayCharIndex = spriteUnderlayCharIndex(tile, x, y);
-                    int tileRow    = charIndex / 16;
-                    int tileColumn = charIndex % 16;
-
-                    if (tileEmpty[tileRow][tileColumn] && underlayCharIndex == 0) {
-                        continue; // there is nothing to draw
-                    }
-
-                    SDL_Rect src;
-                    src.w = baseTileWidth  + (step == 1 || step == 3 ? 1 : 0);
-                    src.h = baseTileHeight + (step == 2 || step == 3 ? 1 : 0);
-                    src.x = src.w * tileColumn;
-                    src.y = src.h * tileRow;
-
-                    SDL_Rect dest;
-                    dest.w = tileWidth;
-                    dest.h = tileHeight;
-                    dest.x = x * outputWidth / COLS;
-                    dest.y = y * outputHeight / ROWS;
-
-                    if (underlayCharIndex > 0) {
-                        int underlayRow = underlayCharIndex / 16;
-                        int underlayColumn = underlayCharIndex % 16;
-                        if (!tileEmpty[underlayRow][underlayColumn]) {
-                            short underlayMinimum = charIndex == G_PLAYER_TILE_INDEX ? 70 : 42;
-                            setFullColorTileModMinimum(Textures[step], tile->backRed, tile->backGreen, tile->backBlue, underlayMinimum);
-                            renderTileIndex(renderer, Textures[step], underlayCharIndex, dest, step);
-                        }
-                    }
-
-                    if (charIndex == G_PLAYER_TILE_INDEX) {
-                        int sourceSize = min(src.w, src.h);
-                        int playerSize = min(tileHeight, max(tileWidth, round(tileWidth * 1.9)));
-                        src.y += (src.h - sourceSize) / 2;
-                        src.w = sourceSize;
-                        src.h = sourceSize;
-                        dest.x += (tileWidth - playerSize) / 2;
-                        dest.y += (tileHeight - playerSize) / 2;
-                        dest.w = playerSize;
-                        dest.h = playerSize;
-                    }
-
-                    // Blend text with its foreground color. Full-color game tiles keep their
-                    // source hue and use the foreground only as a neutral brightness level.
-                    if (charIndex >= 256) {
-                        setFullColorTileModMinimum(Textures[step], tile->foreRed, tile->foreGreen, tile->foreBlue, 42);
-                    } else if (SDL_SetTextureColorMod(Textures[step],
-                            round(2.55 * tile->foreRed),
-                            round(2.55 * tile->foreGreen),
-                            round(2.55 * tile->foreBlue)) < 0) sdlfatal(__FILE__, __LINE__);
-                    if (SDL_RenderCopy(renderer, Textures[step], &src, &dest) < 0) sdlfatal(__FILE__, __LINE__);
-                }
-            }
-        }
-    }
-
-    Uint32 nowMs = SDL_GetTicks();
-    updateAmbientParticles(nowMs);
-    renderFluidShimmer(renderer, outputWidth, outputHeight, nowMs);
-    renderChasmEdgeShadows(renderer, outputWidth, outputHeight);
-    renderFogLightOverlay(renderer, outputWidth, outputHeight);
-    renderLightHalos(renderer, outputWidth, outputHeight, nowMs);
-    renderAmbientParticles(renderer, outputWidth, outputHeight, nowMs);
-    SDL_RenderPresent(renderer);
-
-    // the screen is now up to date
-    for (int y = 0; y < ROWS; y++) {
-        for (int x = 0; x < COLS; x++) {
-            screenTiles[y][x].needsRefresh = 0;
-        }
-    }
 }
 
 
@@ -2677,18 +3932,10 @@ void resizeWindow(int width, int height) {
 SDL_Surface *captureScreen() {
     if (!Win) return NULL;
 
-    // get the renderer
-    SDL_Renderer *renderer = SDL_GetRenderer(Win);
-    if (!renderer) return NULL;
+    GPU_Target *target = sdlGpuRendererTarget();
+    if (!target) return NULL;
 
-    // get its size
-    int outputWidth, outputHeight;
-    if (SDL_GetRendererOutputSize(renderer, &outputWidth, &outputHeight) < 0) sdlfatal(__FILE__, __LINE__);
-    if (outputWidth == 0 || outputHeight == 0) return NULL;
-
-    // take a screenshot
-    SDL_Surface *screenshot = SDL_CreateRGBSurfaceWithFormat(0, outputWidth, outputHeight, 32, SDL_PIXELFORMAT_ARGB8888);
+    SDL_Surface *screenshot = GPU_CopySurfaceFromTarget(target);
     if (!screenshot) sdlfatal(__FILE__, __LINE__);
-    if (SDL_RenderReadPixels(renderer, NULL, SDL_PIXELFORMAT_ARGB8888, screenshot->pixels, outputWidth * 4) < 0) sdlfatal(__FILE__, __LINE__);
     return screenshot;
 }

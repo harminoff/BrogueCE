@@ -6,6 +6,8 @@ You need these things at minimum to compile the game:
 - a C compiler (Clang or GCC)
 - Make
 - diffutils (cmp)
+- SDL2 and SDL2_image
+- CMake and Ninja for the vendored SDL_gpu renderer
 
 You will also need additional dependencies based on the build options you select.
 You can see the options and their requirements in `config.mk`. You can configure
@@ -30,20 +32,27 @@ on how to use it.
 2. (Installing the dependencies) Open the MSYS2 shell and run the following:
 
     ```
-    pacman -S make diffutils mingw-w64-x86_64-{gcc,SDL2,SDL2_image}
+    pacman -S make diffutils mingw-w64-x86_64-{gcc,SDL2,SDL2_image,cmake,ninja}
     ```
 
 ### Building
 
-1. (Compiling the game) Open the Mingw64 shell. Navigate to the Brogue CE
-directory (the one containing this file; your Windows drives can be accessed
-at `/c`, `/d` etc.) and run
+1. (Compiling the game) From PowerShell in the repo root, run:
+
+    ```powershell
+    powershell -ExecutionPolicy Bypass -File .\tools\build-windows.ps1
+    ```
+
+    This builds the vendored SDL_gpu library when needed and then builds
+    `bin\brogue.exe` with the SDL_gpu tile renderer enabled.
+
+2. If you are already inside the Mingw64 shell, you can also run:
 
     ```
     make SYSTEM=WINDOWS bin/brogue.exe
     ```
 
-2. Optional: You can now run the game by running `cd bin; ./brogue.exe`.
+3. Optional: You can now run the game by running `.\tools\run-windows.ps1`.
 However if you want to be able to run it from outside the Mingw64 shell,
 you'll need to add the `/mingw64/bin` directory of MSYS2 to your system
 PATH. By default this is at `C:\msys2\mingw64\bin`. Some info is here:

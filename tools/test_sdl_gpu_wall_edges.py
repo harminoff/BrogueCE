@@ -15,8 +15,10 @@ def main() -> int:
 
     checks = {
         "GPU wall fog mask function": "renderGpuWallFogMask" in text,
+        "GPU wall light mask function": "renderGpuWallInteriorLightMask" in text,
         "GPU wall fog mask checks walls": "screenTileIsWall(tile, x, y)" in text,
         "GPU wall fog mask uses wall center alpha": "WALL_EDGE_CENTER_ALPHA" in text,
+        "GPU wall light mask uses wall center value": "WALL_EDGE_CENTER_LIGHT_VALUE" in text,
         "GPU wall center is nearly opaque": center_alpha >= 252,
         "GPU wall fog mask leaves edge strips": "revealLeft" in text and "revealRight" in text
             and "revealUp" in text and "revealDown" in text,
@@ -30,6 +32,17 @@ def main() -> int:
     floor_reveal = text.find("screenTileCanRevealFog(tile, x, y)", gpu_fog)
     checks["GPU wall mask runs before floor reveal pass"] = (
         wall_check >= 0 and mask_call >= 0 and floor_reveal >= 0 and wall_check < mask_call < floor_reveal
+    )
+
+    update = text.index("static void updateScreenWithSdlGpu")
+    blur_call = text.find("GPU_Image *blurredLightImage = renderGpuBlurredLightMap", update)
+    wall_light_mask = text.find("renderGpuWallInteriorLightMask(blurredLightImage->target", update)
+    composite_call = text.find("renderGpuSceneWithOcclusionShader(target, outputWidth, outputHeight, blurredLightImage, blurredGlowImage)", update)
+    checks["GPU wall light mask runs after blur before composite"] = (
+        blur_call >= 0
+        and wall_light_mask >= 0
+        and composite_call >= 0
+        and blur_call < wall_light_mask < composite_call
     )
 
     failed = [name for name, ok in checks.items() if not ok]

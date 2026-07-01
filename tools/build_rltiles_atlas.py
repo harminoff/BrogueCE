@@ -21,7 +21,7 @@ GRAPHICS_INDEX_OFFSET = 126
 CACHE_SIZE_BYTES = ATLAS_ROWS * ATLAS_COLS * 2 * 64 * 3
 RLTILES_ASCII_BG = (71, 108, 108)
 TERRAIN_VARIANT_START = 24 * ATLAS_COLS
-CHASM_SOURCE_TILE_INDEX = 1434
+CHASM_SOURCE_TILE_NAME = "floor_of_a_room"
 
 TERRAIN_VARIANTS = {
     "floor": [
@@ -229,20 +229,28 @@ def remove_player_shadow(tile: Image.Image) -> Image.Image:
 
 
 def make_chasm_depth_tile(source_tile: Image.Image) -> Image.Image:
-    tile = source_tile.convert("RGBA")
+    source = source_tile.convert("RGBA")
+    tile = Image.new("RGBA", (ATLAS_TILE_WIDTH, ATLAS_TILE_HEIGHT), (0, 0, 0, 255))
     pixels = tile.load()
     width, height = tile.size
+    scaled_source = source.resize((width, height), Image.Resampling.BILINEAR)
+    source_pixels = scaled_source.load()
 
     for y in range(height):
         for x in range(width):
-            red, green, blue, alpha = pixels[x, y]
+            red, green, blue, alpha = source_pixels[x, y]
+            if alpha == 0:
+                red = green = blue = 36
             luminance = int(0.2126 * red + 0.7152 * green + 0.0722 * blue)
-            noise = ((x * 37 + y * 53 + x * y * 11) & 15) - 7
+            noise = ((x * 37 + y * 53 + x * y * 11) & 31) - 15
+
+            value = 9 + luminance * 0.18 + noise * 0.10
+            value = max(8, min(54, round(value)))
             pixels[x, y] = (
-                max(0, min(24, round(luminance * 0.16) + noise // 5)),
-                max(0, min(28, round(luminance * 0.18) + noise // 5)),
-                max(8, min(42, round(luminance * 0.26) + noise // 4)),
-                alpha,
+                max(0, min(42, value - 8)),
+                max(2, min(48, value - 5)),
+                max(9, min(62, value + 8)),
+                255,
             )
 
     return tile
@@ -341,7 +349,7 @@ def build_graphic_atlas(
         source_index = rltiles_lookup[rltiles_name]
         generated_source_type = None
         if glyph_name == "G_CHASM":
-            source_index = CHASM_SOURCE_TILE_INDEX
+            source_index = rltiles_lookup[CHASM_SOURCE_TILE_NAME]
             rltiles_name = str(rltiles_names[source_index])
             generated_source_type = "generated_chasm_depth"
         source_x = (source_index % rltiles_width) * rltiles_size
