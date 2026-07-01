@@ -14,7 +14,9 @@ def main() -> int:
             and "FLASHLIGHT_WIDTH_PERCENT" in text
             and "FLASHLIGHT_MIN_VALUE" in text,
         "GPU flashlight is bright enough": "FLASHLIGHT_MAX_VALUE         255" in text
-            and "FLASHLIGHT_MIN_VALUE          84" in text,
+            and "FLASHLIGHT_MIN_VALUE         104" in text
+            and "FLASHLIGHT_DISTANCE_FADE_PERCENT 36" in text
+            and "FLASHLIGHT_EDGE_FADE_PERCENT     22" in text,
         "GPU flashlight direction state exists": "gpuFlashlightDx" in text
             and "gpuFlashlightDy" in text
             and "lastGpuPlayerX" in text
@@ -37,8 +39,25 @@ def main() -> int:
         "GPU flashlight has separate receiver predicate": "screenTileCanReceiveFlashlight" in text,
         "GPU flashlight glow renderer exists": "renderGpuPlayerFlashlightGlow" in text
             and "GPU_CircleFilled(target" in text,
-        "GPU flashlight glow is constrained": "min(48, round((value - FLASHLIGHT_MIN_VALUE) * 0.24))" in text
-            and "0.38f + (float)(1.0 - projection / FLASHLIGHT_RANGE_CELLS) * 0.12f" in text,
+        "GPU flashlight glow is constrained": "FLASHLIGHT_GLOW_MIN_ALPHA" in text
+            and "FLASHLIGHT_GLOW_MAX_ALPHA" in text
+            and "FLASHLIGHT_GLOW_RADIUS_FAR_PERCENT" in text
+            and "FLASHLIGHT_GLOW_RADIUS_NEAR_PERCENT" in text,
+        "GPU flashlight has brighter soft glow constants": "FLASHLIGHT_GLOW_MIN_ALPHA    14" in text
+            and "FLASHLIGHT_GLOW_MAX_ALPHA    92" in text
+            and "FLASHLIGHT_GLOW_RADIUS_FAR_PERCENT   58" in text
+            and "FLASHLIGHT_GLOW_RADIUS_NEAR_PERCENT  96" in text,
+        "GPU flashlight glow has slow pulse constants": "FLASHLIGHT_GLOW_PULSE_SPEED  0.0016" in text
+            and "FLASHLIGHT_GLOW_PULSE_DEPTH  0.08" in text,
+        "GPU flashlight glow uses explicit falloff": "gpuFlashlightGlowAlpha(value, projection)" in text
+            and "gpuFlashlightGlowRadius(rect, projection, pulse)" in text,
+        "GPU flashlight glow pulse is slower than torch flicker": "gpuFlashlightGlowPulse(nowMs)" in text
+            and "sin(nowMs * FLASHLIGHT_GLOW_PULSE_SPEED" in text
+            and "sin(nowMs * 0.012" in text,
+        "GPU flashlight pulse affects visible glow size": "gpuFlashlightGlowRadius(rect, projection, pulse)" in text
+            and "1.0 + (pulse - 1.0) * FLASHLIGHT_GLOW_RADIUS_PULSE_SCALE" in text,
+        "GPU flashlight pulse affects visible glow color": "gpuFlashlightGlowColor(198, pulse)" in text
+            and "FLASHLIGHT_GLOW_COLOR_PULSE_SCALE" in text,
         "GPU flashlight can light undiscovered terrain": "tile->fogStatus == FOG_STATUS_UNDISCOVERED" not in text[
             text.index("static void renderGpuPlayerFlashlightCone"):
             text.index("static void renderGpuOcclusionLightMap")
@@ -69,9 +88,15 @@ def main() -> int:
 
     cone = text.index("static void renderGpuPlayerFlashlightCone")
     cone_body = text[cone:text.index("static void renderGpuOcclusionLightMap")]
+    glow = text.index("static void renderGpuPlayerFlashlightGlow")
+    glow_body = text[glow:text.index("static void renderGpuOcclusionLightMap")]
     checks["GPU flashlight skips unreachable cone cells"] = (
         "if (!gpuFlashlightCellIsReachable(reachableCells, dx, dy))" in cone_body
         and "continue;" in cone_body
+    )
+    checks["GPU flashlight glow signature receives frame time"] = (
+        "int playerY,\n    Uint32 nowMs)" in glow_body
+        and "Uint32 nowMs)" not in cone_body[:cone_body.index("static void renderGpuPlayerFlashlightGlow")]
     )
 
     update = text.index("static void updateScreenWithSdlGpu")
@@ -87,6 +112,9 @@ def main() -> int:
         glow_call >= 0
         and blur_call >= 0
         and glow_call < blur_call
+    )
+    checks["GPU flashlight glow receives frame time"] = (
+        "renderGpuPlayerFlashlightGlow(glowImage->target, outputWidth, outputHeight, glowHasPlayer, glowPlayerX, glowPlayerY, nowMs);" in text
     )
 
     failed = [name for name, ok in checks.items() if not ok]

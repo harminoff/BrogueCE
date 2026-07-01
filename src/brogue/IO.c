@@ -145,87 +145,208 @@ static void hiliteCursorCell(short x, short y, const color *hiliteColor, short h
     restoreRNG;
 }
 
-static color sidebarBackColor(boolean dim, boolean highlight) {
+static color hudPanelBackColor(boolean dim) {
     color backColor = interfaceBoxColor;
 
-    applyColorAverage(&backColor, &black, dim ? 42 : 18);
+    applyColorAverage(&backColor, &black, dim ? 48 : 24);
+    return backColor;
+}
+
+static color hudInnerEdgeColor(void) {
+    color edgeColor = interfaceBoxColor;
+
+    applyColorAverage(&edgeColor, &black, 44);
+    return edgeColor;
+}
+
+static color hudPanelBorderColor(void) {
+    return hudInnerEdgeColor();
+}
+
+static color hudSidebarHeaderColor(boolean highlight) {
+    color backColor = interfaceBoxColor;
+
+    applyColorAverage(&backColor, &black, 18);
     if (highlight) {
-        applyColorAverage(&backColor, &buttonHoverColor, 18);
-        applyColorAverage(&backColor, &black, 8);
+        applyColorAugment(&backColor, &itemMessageColor, 10);
+        applyColorAverage(&backColor, &black, 4);
     }
     return backColor;
 }
 
-static color sidebarSectionColor(boolean highlight) {
-    color backColor = interfaceBoxColor;
+static color hudSidebarEntryColor(boolean dim, boolean highlight) {
+    color backColor = hudPanelBackColor(dim);
 
-    applyColorAverage(&backColor, &black, 34);
+    applyColorAverage(&backColor, &black, dim ? 52 : 32);
     if (highlight) {
-        applyColorAverage(&backColor, &buttonHoverColor, 24);
-        applyColorAverage(&backColor, &black, 6);
+        applyColorAugment(&backColor, &itemMessageColor, 8);
+        applyColorAverage(&backColor, &black, 10);
     }
     return backColor;
+}
+
+static color hudSidebarFocusColor(short x) {
+    color focusColor = interfaceBoxColor;
+    short centerWeight = smoothHiliteGradient(x, SIDEBAR_WIDTH - 1) / 11;
+
+    applyColorAverage(&focusColor, &black, 20);
+    applyColorAugment(&focusColor, &itemMessageColor, 12 + centerWeight);
+    return focusColor;
+}
+
+static color hudSidebarColumnColor(const color *baseColor, short x) {
+    color columnColor = *baseColor;
+    short darkness;
+
+    (void) x;
+    darkness = 0;
+    applyColorAverage(&columnColor, &black, darkness);
+    return columnColor;
+}
+
+static color sidebarBackColor(boolean dim, boolean highlight) {
+    return hudSidebarEntryColor(dim, highlight);
+}
+
+static color sidebarSectionColor(boolean highlight) {
+    return hudSidebarHeaderColor(highlight);
 }
 
 static void drawChromeDividerCell(short y);
 
 static void clearSidebarLine(short y, const color *backColor) {
+    short i;
+    color dividerColor, columnColor;
+
     if (y >= 0 && y < ROWS) {
-        printString("                    ", 0, y, &white, backColor, 0);
+        for (i = 0; i < SIDEBAR_WIDTH; i++) {
+            columnColor = hudSidebarColumnColor(backColor, i);
+            plotCharWithColor(' ', (windowpos){ i, y }, &columnColor, &columnColor);
+        }
+        dividerColor = hudPanelBorderColor();
+        plotCharWithColor(' ', (windowpos){ SIDEBAR_WIDTH - 1, y }, &dividerColor, &dividerColor);
         drawChromeDividerCell(y);
+    }
+}
+
+static void drawHudSidebarEdge(void) {
+    short y;
+    color dividerColor = hudPanelBorderColor();
+
+    for (y = 0; y < ROWS; y++) {
+        plotCharWithColor(' ', (windowpos){ SIDEBAR_WIDTH - 1, y }, &dividerColor, &dividerColor);
+        drawChromeDividerCell(y);
+    }
+}
+
+static void drawHudSidebarPanel(const color *backColor) {
+    short y;
+
+    for (y = 0; y < ROWS; y++) {
+        clearSidebarLine(y, backColor);
     }
 }
 
 static void highlightSidebarBlock(short y1, short y2) {
     short i, j, highlightStrength;
+    color tempColor, focusColor;
 
     for (i = 0; i < SIDEBAR_WIDTH; i++) {
-        highlightStrength = 4 + smoothHiliteGradient(i, SIDEBAR_WIDTH - 1) / 14;
+        focusColor = hudSidebarFocusColor(i);
+        highlightStrength = 5 + smoothHiliteGradient(i, SIDEBAR_WIDTH - 1) / 24;
         for (j = y1; j < y2 && j < ROWS - 1; j++) {
-            highlightScreenCell(i, j, &buttonHoverColor, highlightStrength);
+            tempColor = colorFromComponents(displayBuffer.cells[i][j].backColorComponents);
+            applyColorAverage(&tempColor, &focusColor, highlightStrength);
+            storeColorComponents(displayBuffer.cells[i][j].backColorComponents, &tempColor);
+
+            tempColor = colorFromComponents(displayBuffer.cells[i][j].foreColorComponents);
+            applyColorAugment(&tempColor, &white, 4);
+            storeColorComponents(displayBuffer.cells[i][j].foreColorComponents, &tempColor);
         }
     }
 }
 
-static color messageBackColor(short age, boolean active) {
+static color messagePanelBackColor(void) {
     color backColor = interfaceBoxColor;
-
-    applyColorAverage(&backColor, &black, active ? 6 : 18 + 12 * age);
-    if (active) {
-        applyColorAverage(&backColor, &buttonHoverColor, 5);
-    }
-    return backColor;
-}
-
-static color messageArchiveBackColor(short lineFromBottom, short height) {
-    color backColor = interfaceBoxColor;
-
-    (void) lineFromBottom;
-    (void) height;
-    applyColorAverage(&backColor, &black, 16);
-    return backColor;
-}
-
-static color messageArchiveChromeColor(void) {
-    color backColor = interfaceButtonColor;
 
     applyColorAverage(&backColor, &black, 24);
     return backColor;
 }
 
-static color messageArchiveBorderColor(void) {
-    color borderColor = interfaceBoxColor;
+static color messagePanelActiveBackColor(void) {
+    color backColor = messagePanelBackColor();
 
-    applyColorAugment(&borderColor, &white, TEXT_BOX_BORDER_AUGMENT);
-    return borderColor;
+    applyColorAverage(&backColor, &itemMessageColor, 4);
+    return backColor;
+}
+
+static color messageBackColor(short age, boolean active) {
+    (void) age;
+    return active ? messagePanelActiveBackColor() : messagePanelBackColor();
+}
+
+static color messageMoreBackColor(void) {
+    color backColor = messagePanelActiveBackColor();
+
+    applyColorAverage(&backColor, &black, 10);
+    return backColor;
+}
+
+static color messageMoreTextColor(void) {
+    color textColor = itemMessageColor;
+
+    applyColorAugment(&textColor, &white, 18);
+    return textColor;
+}
+
+static color messageArchiveBackColor(short lineFromBottom, short height) {
+    (void) lineFromBottom;
+    (void) height;
+    return messagePanelBackColor();
+}
+
+static color messageArchiveChromeColor(void) {
+    return hudInnerEdgeColor();
+}
+
+static color messageArchiveBorderColor(void) {
+    return hudPanelBorderColor();
+}
+
+static color messageArchiveTitleColor(void) {
+    color textColor = itemMessageColor;
+
+    applyColorAugment(&textColor, &white, 8);
+    return textColor;
+}
+
+static color messageArchiveTextColor(void) {
+    color textColor = white;
+
+    applyColorAverage(&textColor, &black, 8);
+    return textColor;
+}
+
+static color messageArchiveFooterTextColor(void) {
+    color textColor = white;
+
+    applyColorAverage(&textColor, &itemMessageColor, 12);
+    return textColor;
+}
+
+static color popupPanelBackColor(void) {
+    color backColor = interfaceBoxColor;
+
+    applyColorAverage(&backColor, &black, 20);
+    return backColor;
+}
+
+static color popupPanelBorderColor(void) {
+    return hudInnerEdgeColor();
 }
 
 static color chromeDividerColor(void) {
-    color dividerColor = interfaceBoxColor;
-
-    applyColorAverage(&dividerColor, &black, 6);
-    applyColorAugment(&dividerColor, &white, 4);
-    return dividerColor;
+    return hudInnerEdgeColor();
 }
 
 static void drawChromeDividerCell(short y) {
@@ -237,7 +358,7 @@ static void drawChromeDividerCell(short y) {
 }
 
 static color modalBorderColor(void) {
-    return messageArchiveBorderColor();
+    return popupPanelBorderColor();
 }
 
 static color messageArchiveRowColor(short row, short height, boolean newest) {
@@ -759,41 +880,31 @@ static short actionMenu(short x, boolean playingBack) {
 #define MAX_MENU_BUTTON_COUNT 5
 
 static color bottomBarBackColor(void) {
-    color backColor = interfaceBoxColor;
-
-    applyColorAverage(&backColor, &black, 8);
-    return backColor;
+    return sidebarBackColor(false, false);
 }
 
 static color bottomBarActionColor(void) {
-    color buttonColor = interfaceButtonColor;
-
-    applyColorAverage(&buttonColor, &black, 8);
-    return buttonColor;
+    return bottomBarBackColor();
 }
 
 static color bottomBarToolColor(void) {
-    color buttonColor = interfaceButtonColor;
-
-    applyColorAverage(&buttonColor, &buttonHoverColor, 18);
-    applyColorAverage(&buttonColor, &black, 6);
-    return buttonColor;
+    return bottomBarBackColor();
 }
 
 static void drawBottomBarSeparator(short x, const color *backColor) {
-    color separatorColor = *backColor;
+    color separatorColor;
 
-    applyColorAugment(&separatorColor, &white, TEXT_BOX_BORDER_AUGMENT);
+    (void) backColor;
+    separatorColor = hudInnerEdgeColor();
     plotCharWithColor(' ', (windowpos){ x, ROWS - 1 }, &separatorColor, &separatorColor);
 }
 
 static void drawBottomBarButtonShelf(const brogueButton *button, boolean toolButton) {
     short x = max(mapToWindowX(0), button->x - 1);
     short width = min(COLS - x, strLenWithoutEscapes(button->text) + 2);
-    color shelfColor = toolButton ? bottomBarToolColor() : bottomBarActionColor();
+    color shelfColor = bottomBarBackColor();
 
-    applyColorAverage(&shelfColor, &black, toolButton ? 4 : 10);
-    applyColorAugment(&shelfColor, &white, toolButton ? 4 : 2);
+    (void) toolButton;
     drawChromePanel(x, ROWS - 1, width, 1, &shelfColor);
 }
 
@@ -3776,9 +3887,9 @@ void displayRecentMessages() {
 // height: height in rows of the message archive display area
 // rbuf: background display buffer to draw against
 static void drawMessageArchive(char messages[MESSAGE_ARCHIVE_LINES][COLS*2], short length, short offset, short height) {
-    int i, j, k, fadePercent, messageNumber;
+    int i, messageNumber;
     screenDisplayBuffer dbuf;
-    color backColor, chromeColor, borderColor, panelColor;
+    color backColor, chromeColor, borderColor, panelColor, messageTextColor, titleTextColor, footerTextColor;
     char positionText[COLS], footerText[COLS];
     short displayY;
     short panelHeight, firstVisible, lastVisible, positionX;
@@ -3789,6 +3900,9 @@ static void drawMessageArchive(char messages[MESSAGE_ARCHIVE_LINES][COLS*2], sho
     panelColor = messageArchiveBackColor(0, height);
     chromeColor = messageArchiveChromeColor();
     borderColor = messageArchiveBorderColor();
+    messageTextColor = messageArchiveTextColor();
+    titleTextColor = messageArchiveTitleColor();
+    footerTextColor = messageArchiveFooterTextColor();
 
     fillReferenceRect(&dbuf, mapToWindowX(0), 0, DCOLS, panelHeight, &panelColor);
     fillReferenceRect(&dbuf, mapToWindowX(0), 0, DCOLS, 1, &borderColor);
@@ -3801,33 +3915,22 @@ static void drawMessageArchive(char messages[MESSAGE_ARCHIVE_LINES][COLS*2], sho
     snprintf(positionText, COLS, "%i-%i / %i", firstVisible, lastVisible, length);
     positionX = mapToWindowX(max(2, DCOLS - strLenWithoutEscapes(positionText) - 2));
 
-    printString("Message Archive", mapToWindowX(2), 0, &itemMessageColor, &borderColor, &dbuf);
-    printString(positionText, positionX, 0, &white, &borderColor, &dbuf);
+    printString("Message Archive", mapToWindowX(2), 0, &titleTextColor, &borderColor, &dbuf);
+    printString(positionText, positionX, 0, &footerTextColor, &borderColor, &dbuf);
 
     for (i = 0; (MESSAGE_ARCHIVE_LINES - offset + i) < MESSAGE_ARCHIVE_LINES && i < height; i++) {
         displayY = i + 1;
         messageNumber = length - offset + i + 1;
         backColor = messageArchiveRowColor(i, height, messageNumber > length - 3);
         fillReferenceRect(&dbuf, mapToWindowX(1), displayY, DCOLS - 2, 1, &backColor);
-        printString(messages[MESSAGE_ARCHIVE_LINES - offset + i], mapToWindowX(1), displayY, &white, &backColor, &dbuf);
-
-        // Set the dbuf opacity, and do a fade from bottom to top to make it clear that the bottom messages are the most recent.
-        fadePercent = 50 * (length - offset + i) / length + 50;
-        for (j = 1; j < DCOLS - 1; j++) {
-            dbuf.cells[mapToWindowX(j)][displayY].opacity = 100;
-            if (dbuf.cells[mapToWindowX(j)][displayY].character != ' ') {
-                for (k=0; k<3; k++) {
-                    dbuf.cells[mapToWindowX(j)][displayY].foreColorComponents[k] = dbuf.cells[mapToWindowX(j)][displayY].foreColorComponents[k] * fadePercent / 100;
-                }
-            }
-        }
+        printString(messages[MESSAGE_ARCHIVE_LINES - offset + i], mapToWindowX(1), displayY, &messageTextColor, &backColor, &dbuf);
     }
 
     snprintf(footerText, COLS, "Up/Down scroll   Shift fine   Ctrl jump   Esc close");
     printString(footerText,
                 mapToWindowX(max(2, (DCOLS - strLenWithoutEscapes(footerText)) / 2)),
                 panelHeight - 1,
-                &white,
+                &footerTextColor,
                 &chromeColor,
                 &dbuf);
 
@@ -4006,12 +4109,9 @@ void messageWithColor(const char *msg, const color *theColor, unsigned long flag
 void flavorMessage(const char *msg) {
     short i;
     char text[COLS*20];
-    short labelWidth = 8;
     short startX = mapToWindowX(0);
-    short textX = startX + labelWidth;
-    color backColor = interfaceBoxColor;
-    color labelBackColor = interfaceButtonColor;
-    color labelTextColor = itemMessageColor;
+    short textX = startX + 1;
+    color backColor = bottomBarBackColor();
     color textColor = flavorTextColor;
 
     for (i=0; i < COLS*2 && msg[i] != '\0'; i++) {
@@ -4022,15 +4122,9 @@ void flavorMessage(const char *msg) {
     for(i=0; text[i] == COLOR_ESCAPE; i+=4);
     upperCase(&(text[i]));
 
-    applyColorAverage(&backColor, &black, 12);
-    applyColorAverage(&labelBackColor, &black, 8);
-    applyColorAugment(&labelBackColor, &white, 3);
-    applyColorAugment(&labelTextColor, &white, 10);
     applyColorAugment(&textColor, &white, 14);
 
     drawChromePanel(startX, ROWS - 2, DCOLS, 1, &backColor);
-    drawChromePanel(startX, ROWS - 2, labelWidth, 1, &labelBackColor);
-    printString(" LOOK ", startX + 1, ROWS - 2, &labelTextColor, &labelBackColor, 0);
     printString(text, textX, ROWS - 2, &textColor, &backColor, 0);
 }
 
@@ -4115,28 +4209,32 @@ void message(const char *msg, unsigned long flags) {
 // Only used for the "you die..." message, to enable posthumous inventory viewing.
 void displayMoreSignWithoutWaitingForAcknowledgment() {
     color backColor = messageBackColor(0, true);
+    color moreBackColor = messageMoreBackColor();
+    color moreTextColor = messageMoreTextColor();
 
     if (strLenWithoutEscapes(displayedMessage[0]) < DCOLS - 8 || messagesUnconfirmed > 0) {
-        printString("--MORE--", COLS - 8, MESSAGE_LINES-1, &black, &white, 0);
+        printString("--MORE--", COLS - 8, MESSAGE_LINES-1, &moreTextColor, &moreBackColor, 0);
     } else {
-        printString("--MORE--", COLS - 8, MESSAGE_LINES, &black, &backColor, 0);
+        printString("--MORE--", COLS - 8, MESSAGE_LINES, &moreTextColor, &backColor, 0);
     }
 }
 
 void displayMoreSign() {
     short i;
     color backColor = messageBackColor(0, true);
+    color moreBackColor = messageMoreBackColor();
+    color moreTextColor = messageMoreTextColor();
 
     if (rogue.autoPlayingLevel) {
         return;
     }
 
     if (strLenWithoutEscapes(displayedMessage[0]) < DCOLS - 8 || messagesUnconfirmed > 0) {
-        printString("--MORE--", COLS - 8, MESSAGE_LINES-1, &black, &white, 0);
+        printString("--MORE--", COLS - 8, MESSAGE_LINES-1, &moreTextColor, &moreBackColor, 0);
         waitForAcknowledgment();
         printString("        ", COLS - 8, MESSAGE_LINES-1, &backColor, &backColor, 0);
     } else {
-        printString("--MORE--", COLS - 8, MESSAGE_LINES, &black, &backColor, 0);
+        printString("--MORE--", COLS - 8, MESSAGE_LINES, &moreTextColor, &backColor, 0);
         waitForAcknowledgment();
         for (i=1; i<=8; i++) {
             refreshDungeonCell((pos){ DCOLS - i, 0 });
@@ -4397,6 +4495,7 @@ void refreshSideBar(short focusX, short focusY, boolean focusedEntityMustGoFirst
     }
 
     printY = 0;
+    drawHudSidebarPanel(&sidebarBack);
 
     px = player.loc.x;
     py = player.loc.y;
@@ -4538,7 +4637,7 @@ void refreshSideBar(short focusX, short focusY, boolean focusedEntityMustGoFirst
             y = ((creature *) entityList[i])->loc.y;
             printY = printMonsterInfo((creature *) entityList[i],
                                       printY,
-                                      (focusEntity && (x != focusX || y != focusY)),
+                                      false,
                                       (x == focusX && y == focusY));
 
         } else if (entityType[i] == EDT_ITEM) {
@@ -4546,7 +4645,7 @@ void refreshSideBar(short focusX, short focusY, boolean focusedEntityMustGoFirst
             y = ((item *) entityList[i])->loc.y;
             printY = printItemInfo((item *) entityList[i],
                                    printY,
-                                   (focusEntity && (x != focusX || y != focusY)),
+                                   false,
                                    (x == focusX && y == focusY));
         } else if (entityType[i] == EDT_TERRAIN) {
             x = terrainLocationMap[i].x;
@@ -4554,7 +4653,7 @@ void refreshSideBar(short focusX, short focusY, boolean focusedEntityMustGoFirst
             printY = printTerrainInfo(x, y,
                                       printY,
                                       ((const char *) entityList[i]),
-                                      (focusEntity && (x != focusX || y != focusY)),
+                                      false,
                                       (x == focusX && y == focusY));
         }
         if (focusEntity && (x == focusX && y == focusY) && printY < ROWS) {
@@ -4573,6 +4672,7 @@ void refreshSideBar(short focusX, short focusY, boolean focusedEntityMustGoFirst
         sprintf(buf, "DEPTH %i", rogue.depthLevel);
         clearSidebarLine(ROWS - 1, &sidebarHeaderBack);
         printString(buf, max(0, (SIDEBAR_WIDTH - strLenWithoutEscapes(buf)) / 2), ROWS - 1, &white, &sidebarHeaderBack, 0);
+        drawHudSidebarEdge();
     } else if (!focusedEntityMustGoFirst) {
         // Failed to get the focusMonst printed on the screen. Try again, this time with the focus first.
         refreshSideBar(focusX, focusY, true);
@@ -5130,8 +5230,13 @@ void printProgressBar(short x, short y, const char barLabel[COLS], long amtFille
         if (i == 20 * amtFilled / amtMax) {
             applyColorAverage(&currentFillColor, &black, 75 - 75 * (amtFilled % (amtMax / 20)) / (amtMax / 20));
         }
-        textColor = (dim ? gray : white);
-        applyColorAverage(&textColor, &currentFillColor, (dim ? 50 : 33));
+        if (barText[i] != ' ') {
+            textColor = black;
+            applyColorAverage(&textColor, &white, dim ? 24 : 8);
+        } else {
+            textColor = (dim ? gray : white);
+            applyColorAverage(&textColor, &currentFillColor, (dim ? 50 : 33));
+        }
         plotCharWithColor(barText[i], (windowpos){ x + i, y }, &textColor, &currentFillColor);
     }
 }
@@ -5168,7 +5273,7 @@ static short creatureHealthChangePercent(creature *monst) {
 short printMonsterInfo(creature *monst, short y, boolean dim, boolean highlight) {
     char buf[COLS * 2], buf2[COLS * 2], monstName[COLS], tempColorEscape[5], grayColorEscape[5];
     enum displayGlyph monstChar;
-    color monstForeColor, monstBackColor, healthBarColor, tempColor, backColor, sectionBackColor;
+    color monstForeColor, monstBackColor, healthBarColor, tempColor, backColor;
     short initialY, i, percent;
     boolean inPath;
     short oldRNG;
@@ -5198,14 +5303,13 @@ short printMonsterInfo(creature *monst, short y, boolean dim, boolean highlight)
 
     initialY = y;
     backColor = sidebarBackColor(dim, highlight);
-    sectionBackColor = sidebarSectionColor(highlight);
 
     oldRNG = rogue.RNG;
     rogue.RNG = RNG_COSMETIC;
     //assureCosmeticRNG;
 
     if (y < ROWS - 1) {
-        clearSidebarLine(y, &sectionBackColor); // Start with a blank line
+        clearSidebarLine(y, &backColor); // Start with a blank line
 
         // Unhighlight if it's highlighted as part of the path.
         inPath = (pmapAt(monst->loc)->flags & IS_IN_PATH) ? true : false;
@@ -5224,9 +5328,9 @@ short printMonsterInfo(creature *monst, short y, boolean dim, boolean highlight)
             applyColorAugment(&monstForeColor, &black, 100);
             applyColorAugment(&monstBackColor, &black, 100);
         }
-        plotCharWithColor(monstChar, (windowpos){ 0, y }, &monstForeColor, &sectionBackColor);
+        plotCharWithColor(monstChar, (windowpos){ 0, y }, &monstForeColor, &backColor);
         if(monst->carriedItem) {
-            plotCharWithColor(monst->carriedItem->displayChar, (windowpos) { 1, y }, &itemColor, &sectionBackColor);
+            plotCharWithColor(monst->carriedItem->displayChar, (windowpos) { 1, y }, &itemColor, &backColor);
         }
         monsterName(monstName, monst, false);
         upperCase(monstName);
@@ -5246,7 +5350,7 @@ short printMonsterInfo(creature *monst, short y, boolean dim, boolean highlight)
         }
 
         sprintf(buf, ": %s", monstName);
-        printString(buf, monst->carriedItem?2:1, y++, (dim ? &gray : &white), &sectionBackColor, 0);
+        printString(buf, monst->carriedItem?2:1, y++, (dim ? &gray : &white), &backColor, 0);
     }
 
     // mutation, if any
@@ -5460,7 +5564,7 @@ void describeHallucinatedItem(char *buf) {
 short printItemInfo(item *theItem, short y, boolean dim, boolean highlight) {
     char name[COLS * 3];
     enum displayGlyph itemChar;
-    color itemForeColor, itemBackColor, backColor, sectionBackColor;
+    color itemForeColor, itemBackColor, backColor;
     short initialY, i, lineCount;
     boolean inPath;
     short oldRNG;
@@ -5471,7 +5575,6 @@ short printItemInfo(item *theItem, short y, boolean dim, boolean highlight) {
 
     initialY = y;
     backColor = sidebarBackColor(dim, highlight);
-    sectionBackColor = sidebarSectionColor(highlight);
 
     oldRNG = rogue.RNG;
     rogue.RNG = RNG_COSMETIC;
@@ -5505,9 +5608,9 @@ short printItemInfo(item *theItem, short y, boolean dim, boolean highlight) {
             applyColorAugment(&itemForeColor, &black, 100);
             applyColorAugment(&itemBackColor, &black, 100);
         }
-        clearSidebarLine(y, &sectionBackColor);
-        plotCharWithColor(itemChar, (windowpos){ 0, y }, &itemForeColor, &sectionBackColor);
-        printString(":                  ", 1, y, (dim ? &gray : &white), &sectionBackColor, 0);
+        clearSidebarLine(y, &backColor);
+        plotCharWithColor(itemChar, (windowpos){ 0, y }, &itemForeColor, &backColor);
+        printString(":                  ", 1, y, (dim ? &gray : &white), &backColor, 0);
         if (rogue.playbackOmniscience || !player.status[STATUS_HALLUCINATING]) {
             itemName(theItem, name, true, true, (dim ? &gray : &white));
         } else {
@@ -5518,7 +5621,7 @@ short printItemInfo(item *theItem, short y, boolean dim, boolean highlight) {
         for (i=initialY + 1; i <= initialY + lineCount + 1 && i < ROWS - 1; i++) {
             clearSidebarLine(i, &backColor);
         }
-        y = printStringWithWrapping(name, 3, y, SIDEBAR_WIDTH - 3, (dim ? &gray : &white), &sectionBackColor, NULL); // Advances y.
+        y = printStringWithWrapping(name, 3, y, SIDEBAR_WIDTH - 3, (dim ? &gray : &white), &backColor, NULL); // Advances y.
     }
 
     if (highlight) {
@@ -5533,7 +5636,7 @@ short printItemInfo(item *theItem, short y, boolean dim, boolean highlight) {
 // Returns the y-coordinate after the last line printed.
 short printTerrainInfo(short x, short y, short py, const char *description, boolean dim, boolean highlight) {
     enum displayGlyph displayChar;
-    color foreColor, displayBackColor, backColor, sectionBackColor;
+    color foreColor, displayBackColor, backColor;
     short initialY, i, lineCount;
     boolean inPath;
     char name[DCOLS*2];
@@ -5546,7 +5649,6 @@ short printTerrainInfo(short x, short y, short py, const char *description, bool
 
     initialY = py;
     backColor = sidebarBackColor(dim, highlight);
-    sectionBackColor = sidebarSectionColor(highlight);
 
     oldRNG = rogue.RNG;
     rogue.RNG = RNG_COSMETIC;
@@ -5569,9 +5671,9 @@ short printTerrainInfo(short x, short y, short py, const char *description, bool
             applyColorAugment(&foreColor, &black, 100);
             applyColorAugment(&displayBackColor, &black, 100);
         }
-        clearSidebarLine(py, &sectionBackColor);
-        plotCharWithColor(displayChar, (windowpos){ 0, py }, &foreColor, &sectionBackColor);
-        printString(":                  ", 1, py, (dim ? &gray : &white), &sectionBackColor, 0);
+        clearSidebarLine(py, &backColor);
+        plotCharWithColor(displayChar, (windowpos){ 0, py }, &foreColor, &backColor);
+        printString(":                  ", 1, py, (dim ? &gray : &white), &backColor, 0);
         strcpy(name, description);
         upperCase(name);
         lineCount = wrapText(NULL, name, SIDEBAR_WIDTH - 3);
@@ -5582,7 +5684,7 @@ short printTerrainInfo(short x, short y, short py, const char *description, bool
         if (dim) {
             applyColorScalar(&textColor, 50);
         }
-        py = printStringWithWrapping(name, 3, py, SIDEBAR_WIDTH - 3, &textColor, &sectionBackColor, NULL); // Advances y.
+        py = printStringWithWrapping(name, 3, py, SIDEBAR_WIDTH - 3, &textColor, &backColor, NULL); // Advances y.
     }
 
     if (highlight) {
@@ -5657,8 +5759,8 @@ static void drawTextBoxPanel(short x, short y, short width, short height, const 
 static color textBoxButtonColor(const color *panelBackColor) {
     color buttonColor = *panelBackColor;
 
-    applyColorAugment(&buttonColor, &white, 7);
-    applyColorAverage(&buttonColor, &buttonHoverColor, 8);
+    applyColorAverage(&buttonColor, &itemMessageColor, 10);
+    applyColorAverage(&buttonColor, &black, 8);
     return buttonColor;
 }
 
@@ -5676,8 +5778,7 @@ short printTextBox(char *textBuf, short x, short y, short width,
     color panelBackColor = *backColor;
 
     if (backColor->red < 10 && backColor->green < 10 && backColor->blue < 20) {
-        panelBackColor = interfaceBoxColor;
-        applyColorAugment(&panelBackColor, &white, TEXT_BOX_FILL_AUGMENT);
+        panelBackColor = popupPanelBackColor();
     }
 
     if (width <= 0) {
@@ -5758,8 +5859,10 @@ short printTextBox(char *textBuf, short x, short y, short width,
 
 void printMonsterDetails(creature *monst) {
     char textBuf[COLS * 100];
+    color popupBackColor = popupPanelBackColor();
+
     monsterDetails(textBuf, monst);
-    printTextBox(textBuf, monst->loc.x, 0, 0, &white, &interfaceBoxColor, NULL, 0);
+    printTextBox(textBuf, monst->loc.x, 0, 0, &white, &popupBackColor, NULL, 0);
 }
 
 // Displays the item info box with the dark blue background.
@@ -5770,6 +5873,7 @@ unsigned long printCarriedItemDetails(item *theItem,
                                       boolean includeButtons) {
     char textBuf[COLS * 100], goldColorEscape[5] = "", whiteColorEscape[5] = "";
     brogueButton buttons[20] = {{{0}}};
+    color popupBackColor = popupPanelBackColor();
     short b;
 
     itemDetails(textBuf, theItem);
@@ -5834,7 +5938,7 @@ unsigned long printCarriedItemDetails(item *theItem,
     buttons[b].hotkey[2] = DOWN_ARROW;
     b++;
 
-    b = printTextBox(textBuf, x, y, width, &white, &interfaceBoxColor, buttons, b);
+    b = printTextBox(textBuf, x, y, width, &white, &popupBackColor, buttons, b);
 
     if (b >= 0) {
         return buttons[b].hotkey[0];
@@ -5846,7 +5950,9 @@ unsigned long printCarriedItemDetails(item *theItem,
 // Returns true if an action was taken.
 void printFloorItemDetails(item *theItem) {
     char textBuf[COLS * 100];
+    color popupBackColor = popupPanelBackColor();
+
     itemDetails(textBuf, theItem);
 
-    printTextBox(textBuf, theItem->loc.x, 0, 0, &white, &interfaceBoxColor, NULL, 0);
+    printTextBox(textBuf, theItem->loc.x, 0, 0, &white, &popupBackColor, NULL, 0);
 }

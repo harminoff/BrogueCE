@@ -95,8 +95,19 @@
 #define FLASHLIGHT_RANGE_CELLS        10
 #define FLASHLIGHT_GRID_DIAMETER      (FLASHLIGHT_RANGE_CELLS * 2 + 1)
 #define FLASHLIGHT_WIDTH_PERCENT      36
-#define FLASHLIGHT_MIN_VALUE          84
+#define FLASHLIGHT_MIN_VALUE         104
 #define FLASHLIGHT_MAX_VALUE         255
+#define FLASHLIGHT_DISTANCE_FADE_PERCENT 36
+#define FLASHLIGHT_EDGE_FADE_PERCENT     22
+#define FLASHLIGHT_GLOW_MIN_ALPHA    14
+#define FLASHLIGHT_GLOW_MAX_ALPHA    92
+#define FLASHLIGHT_GLOW_RADIUS_FAR_PERCENT   58
+#define FLASHLIGHT_GLOW_RADIUS_NEAR_PERCENT  96
+#define FLASHLIGHT_GLOW_PULSE_SPEED  0.0016
+#define FLASHLIGHT_GLOW_PULSE_DEPTH  0.08
+#define FLASHLIGHT_GLOW_RADIUS_PULSE_SCALE  1.6
+#define FLASHLIGHT_GLOW_COLOR_PULSE_SCALE   2.1
+#define BOTTOM_BAR_BUTTON_TEXT_LIFT_PERCENT 16
 #define EMISSIVE_GLOW_ALPHA_SCALE    3.2
 #define EMISSIVE_GLOW_RADIUS_PAD     0.85
 #define EMISSIVE_GLOW_LAYERS           5
@@ -1558,6 +1569,15 @@ static void renderGpuTileIndex(
 }
 
 
+static void adjustGpuBottomBarButtonDest(GPU_Rect *dest, int x, int y, short charIndex) {
+    if (charIndex >= 256 || y != ROWS - 1 || x < STAT_BAR_WIDTH + 1) {
+        return;
+    }
+
+    dest->y -= max(1.0f, round(dest->h * BOTTOM_BAR_BUTTON_TEXT_LIFT_PERCENT / 100.0f));
+}
+
+
 static SDL_Color gpuColor(short red, short green, short blue, Uint8 alpha) {
     SDL_Color color = {
         (Uint8)round(2.55 * red),
@@ -2396,8 +2416,39 @@ static void computeGpuFlashlightReachableCells(boolean *reachableCells, int play
 static Uint8 gpuFlashlightValueForCell(double projection, double perpendicular, double coneHalfWidth) {
     double distanceFade = projection / FLASHLIGHT_RANGE_CELLS;
     double edgeFade = coneHalfWidth <= 0.0 ? 1.0 : perpendicular / coneHalfWidth;
-    int value = round(FLASHLIGHT_MAX_VALUE * (1.0 - distanceFade * 0.48) * (1.0 - edgeFade * 0.32));
+    int value = round(FLASHLIGHT_MAX_VALUE
+        * (1.0 - distanceFade * FLASHLIGHT_DISTANCE_FADE_PERCENT / 100.0)
+        * (1.0 - edgeFade * FLASHLIGHT_EDGE_FADE_PERCENT / 100.0));
     return (Uint8)max(FLASHLIGHT_MIN_VALUE, min(FLASHLIGHT_MAX_VALUE, value));
+}
+
+
+static Uint8 gpuFlashlightGlowAlpha(Uint8 value, double projection) {
+    double rangeFade = 1.0 - min(1.0, max(0.0, projection / FLASHLIGHT_RANGE_CELLS));
+    double valueScale = (value - FLASHLIGHT_MIN_VALUE) / (double)(FLASHLIGHT_MAX_VALUE - FLASHLIGHT_MIN_VALUE);
+    int alpha = round(FLASHLIGHT_GLOW_MIN_ALPHA
+        + (FLASHLIGHT_GLOW_MAX_ALPHA - FLASHLIGHT_GLOW_MIN_ALPHA) * (valueScale * 0.72 + rangeFade * 0.28));
+    return (Uint8)max(FLASHLIGHT_GLOW_MIN_ALPHA, min(FLASHLIGHT_GLOW_MAX_ALPHA, alpha));
+}
+
+
+static double gpuFlashlightGlowPulse(Uint32 nowMs) {
+    return 1.0 + FLASHLIGHT_GLOW_PULSE_DEPTH * sin(nowMs * FLASHLIGHT_GLOW_PULSE_SPEED);
+}
+
+
+static Uint8 gpuFlashlightGlowColor(Uint8 component, double pulse) {
+    double scale = 1.0 + (pulse - 1.0) * FLASHLIGHT_GLOW_COLOR_PULSE_SCALE;
+    return (Uint8)max(0, min(255, round(component * scale)));
+}
+
+
+static float gpuFlashlightGlowRadius(GPU_Rect rect, double projection, double pulse) {
+    double rangeFade = 1.0 - min(1.0, max(0.0, projection / FLASHLIGHT_RANGE_CELLS));
+    double radiusPercent = FLASHLIGHT_GLOW_RADIUS_FAR_PERCENT
+        + (FLASHLIGHT_GLOW_RADIUS_NEAR_PERCENT - FLASHLIGHT_GLOW_RADIUS_FAR_PERCENT) * rangeFade;
+    double pulseScale = 1.0 + (pulse - 1.0) * FLASHLIGHT_GLOW_RADIUS_PULSE_SCALE;
+    return max(rect.w, rect.h) * (float)(radiusPercent / 100.0 * pulseScale);
 }
 
 
@@ -2469,7 +2520,8 @@ static void renderGpuPlayerFlashlightGlow(
     int outputHeight,
     boolean hasPlayer,
     int playerX,
-    int playerY)
+    int playerY,
+    Uint32 nowMs)
 {
     if (!hasPlayer || target == NULL || (gpuFlashlightDx == 0 && gpuFlashlightDy == 0)) {
         return;
@@ -2513,15 +2565,21 @@ static void renderGpuPlayerFlashlightGlow(
             }
 
             Uint8 value = gpuFlashlightValueForCell(projection, perpendicular, coneHalfWidth);
-            Uint8 alpha = (Uint8)max(6, min(48, round((value - FLASHLIGHT_MIN_VALUE) * 0.24)));
+            Uint8 alpha = gpuFlashlightGlowAlpha(value, projection);
+            double pulse = gpuFlashlightGlowPulse(nowMs);
+            alpha = (Uint8)max(FLASHLIGHT_GLOW_MIN_ALPHA, min(FLASHLIGHT_GLOW_MAX_ALPHA, round(alpha * pulse)));
             GPU_Rect rect = gpuScreenCellRect(x, y, outputWidth, outputHeight);
-            float radius = max(rect.w, rect.h) * (0.38f + (float)(1.0 - projection / FLASHLIGHT_RANGE_CELLS) * 0.12f);
+            float radius = gpuFlashlightGlowRadius(rect, projection, pulse);
             GPU_CircleFilled(
                 target,
                 rect.x + rect.w * 0.5f,
                 rect.y + rect.h * 0.5f,
                 max(1.0f, radius),
-                gpuByteColor(198, 224, 255, alpha));
+                gpuByteColor(
+                    gpuFlashlightGlowColor(198, pulse),
+                    gpuFlashlightGlowColor(224, pulse),
+                    gpuFlashlightGlowColor(255, pulse),
+                    alpha));
         }
     }
 
@@ -2863,6 +2921,7 @@ static void updateScreenWithSdlGpu(void) {
                         round(2.55 * tile->foreGreen),
                         round(2.55 * tile->foreBlue));
                 }
+                adjustGpuBottomBarButtonDest(&dest, x, y, charIndex);
                 renderGpuTileIndex(target, GpuTextures[step], charIndex, dest, step);
             }
         }
@@ -2880,7 +2939,7 @@ static void updateScreenWithSdlGpu(void) {
         int glowPlayerX = 0;
         int glowPlayerY = 0;
         boolean glowHasPlayer = findGpuPlayerScreenCell(&glowPlayerX, &glowPlayerY);
-        renderGpuPlayerFlashlightGlow(glowImage->target, outputWidth, outputHeight, glowHasPlayer, glowPlayerX, glowPlayerY);
+        renderGpuPlayerFlashlightGlow(glowImage->target, outputWidth, outputHeight, glowHasPlayer, glowPlayerX, glowPlayerY, nowMs);
         GPU_Image *blurredLightImage = renderGpuBlurredLightMap(outputWidth, outputHeight);
         GPU_Image *blurredGlowImage = renderGpuBlurredGlowMap(outputWidth, outputHeight);
         renderGpuWallInteriorLightMask(blurredLightImage->target, outputWidth, outputHeight);
