@@ -22,6 +22,11 @@ RLTILES_MAPPING = Path("tools/rltiles_brogue_map.json")
 MSYS2_ROOT = Path("C:/msys64")
 MINGW_BIN = MSYS2_ROOT / "mingw64/bin"
 MSYS2_ENV = MSYS2_ROOT / "usr/bin/env.exe"
+MINGW_CMAKE = MINGW_BIN / "cmake.exe"
+MINGW_NINJA = MINGW_BIN / "ninja.exe"
+SDL_GPU_STATIC_LIB = Path("third_party/sdl-gpu/build/SDL_gpu-MINGW/lib/libSDL2_gpu_s.a")
+SDL_GPU_HEADER = Path("third_party/sdl-gpu/build/SDL_gpu-MINGW/include/SDL_gpu.h")
+WINDOWS_BUILD_SCRIPT = Path("tools/build-windows.ps1")
 BROGUE_EXE_CANDIDATES = (
     Path("bin/CursedBrogue.exe"),
     Path("bin/brogue.exe"),
@@ -136,43 +141,35 @@ def delete_picker_profile(root: Path, payload: dict[str, Any]) -> dict[str, Any]
     }
 
 
-def msys_path(path: Path) -> str:
-    resolved = path.resolve()
-    drive = resolved.drive.rstrip(":").lower()
-    tail = resolved.relative_to(resolved.anchor).as_posix()
-    return f"/{drive}/{tail}"
-
-
-def msys2_build_temp(root: Path) -> Path:
-    temp = root / ".tmp-build"
-    temp.mkdir(parents=True, exist_ok=True)
-    return temp
+def build_status(root: Path) -> dict[str, Any]:
+    return {
+        "ok": True,
+        "repoRoot": root.as_posix(),
+        "rltilesMapping": (root / RLTILES_MAPPING).exists(),
+        "customBuilder": (root / "tools/build_custom_tilemap_atlas.py").exists(),
+        "pickerProfiles": (root / PICKER_PROFILE_DIR).exists(),
+        "windowsBuildScript": (root / WINDOWS_BUILD_SCRIPT).exists(),
+        "msys2": MSYS2_ENV.exists(),
+        "mingwGcc": (MINGW_BIN / "gcc.exe").exists(),
+        "mingwCmake": MINGW_CMAKE.exists(),
+        "mingwNinja": MINGW_NINJA.exists(),
+        "sdlGpuStaticLib": (root / SDL_GPU_STATIC_LIB).exists(),
+        "sdlGpuHeader": (root / SDL_GPU_HEADER).exists(),
+        "brogueExe": brogue_exe(root).exists(),
+    }
 
 
 def build_game_command(root: Path) -> list[str]:
-    if not MSYS2_ENV.exists():
-        raise BadRequest(f"MSYS2 was not found at {MSYS2_ROOT}")
-    if not (MINGW_BIN / "gcc.exe").exists():
-        raise BadRequest("MinGW64 GCC is not installed in MSYS2")
-
-    temp = msys2_build_temp(root)
-    temp_windows = temp.as_posix()
-    script = (
-        "export PATH=/mingw64/bin:/usr/bin:$PATH; "
-        f"cd {msys_path(root)}; "
-        "make SYSTEM=WINDOWS CC=gcc CFLAGS=-pipe SDL_CONFIG=/mingw64/bin/sdl2-config bin/brogue.exe"
-    )
+    build_script = root / WINDOWS_BUILD_SCRIPT
+    if not build_script.exists():
+        raise BadRequest(f"Windows build script was not found: {WINDOWS_BUILD_SCRIPT.as_posix()}")
     return [
-        str(MSYS2_ENV),
-        "MSYSTEM=MINGW64",
-        "CHERE_INVOKING=1",
-        f"HOME={temp_windows}",
-        f"TMPDIR={temp_windows}",
-        f"TEMP={temp_windows}",
-        f"TMP={temp_windows}",
-        "/usr/bin/bash",
-        "-lc",
-        script,
+        "powershell",
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        str(build_script),
     ]
 
 
@@ -354,16 +351,7 @@ class PickerRequestHandler(SimpleHTTPRequestHandler):
     def do_GET(self) -> None:
         parsed = urlparse(self.path)
         if parsed.path == "/api/status":
-            self.write_api_response(200, {
-                "ok": True,
-                "repoRoot": self.root.as_posix(),
-                "rltilesMapping": (self.root / RLTILES_MAPPING).exists(),
-                "customBuilder": (self.root / "tools/build_custom_tilemap_atlas.py").exists(),
-                "pickerProfiles": (self.root / PICKER_PROFILE_DIR).exists(),
-                "msys2": MSYS2_ENV.exists(),
-                "mingwGcc": (MINGW_BIN / "gcc.exe").exists(),
-                "brogueExe": brogue_exe(self.root).exists(),
-            })
+            self.write_api_response(200, build_status(self.root))
             return
         if parsed.path == "/api/list-picker-configs":
             self.write_api_response(200, list_picker_profiles(self.root))

@@ -90,29 +90,64 @@ class ServePickerTests(unittest.TestCase):
             self.assertTrue(deleted["ok"])
             self.assertEqual(listed_after_delete["profiles"], [])
 
-    def test_build_game_command_uses_msys2_and_repo_temp(self) -> None:
+    def test_build_status_reports_sdl_gpu_tooling(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             msys2_root = root / "msys64"
             env_path = msys2_root / "usr" / "bin" / "env.exe"
             gcc_path = msys2_root / "mingw64" / "bin" / "gcc.exe"
+            cmake_path = msys2_root / "mingw64" / "bin" / "cmake.exe"
+            ninja_path = msys2_root / "mingw64" / "bin" / "ninja.exe"
+            sdl_gpu_lib = root / "third_party" / "sdl-gpu" / "build" / "SDL_gpu-MINGW" / "lib" / "libSDL2_gpu_s.a"
+            sdl_gpu_header = root / "third_party" / "sdl-gpu" / "build" / "SDL_gpu-MINGW" / "include" / "SDL_gpu.h"
+            build_script = root / "tools" / "build-windows.ps1"
             env_path.parent.mkdir(parents=True)
             gcc_path.parent.mkdir(parents=True)
+            sdl_gpu_lib.parent.mkdir(parents=True)
+            sdl_gpu_header.parent.mkdir(parents=True)
+            build_script.parent.mkdir(parents=True)
             env_path.write_text("", encoding="utf-8")
             gcc_path.write_text("", encoding="utf-8")
+            cmake_path.write_text("", encoding="utf-8")
+            ninja_path.write_text("", encoding="utf-8")
+            sdl_gpu_lib.write_text("", encoding="utf-8")
+            sdl_gpu_header.write_text("", encoding="utf-8")
+            build_script.write_text("", encoding="utf-8")
 
             with mock.patch.object(serve_picker, "MSYS2_ROOT", msys2_root), \
                     mock.patch.object(serve_picker, "MSYS2_ENV", env_path), \
-                    mock.patch.object(serve_picker, "MINGW_BIN", gcc_path.parent):
-                command = serve_picker.build_game_command(root)
+                    mock.patch.object(serve_picker, "MINGW_BIN", gcc_path.parent), \
+                    mock.patch.object(serve_picker, "MINGW_CMAKE", cmake_path), \
+                    mock.patch.object(serve_picker, "MINGW_NINJA", ninja_path):
+                status = serve_picker.build_status(root)
 
-            joined = " ".join(command)
-            self.assertEqual(command[0], str(env_path))
-            self.assertIn("MSYSTEM=MINGW64", command)
-            self.assertIn("TMPDIR=", joined)
-            self.assertIn(".tmp-build", joined)
-            self.assertIn("make SYSTEM=WINDOWS CC=gcc", command[-1])
-            self.assertIn("bin/brogue.exe", command[-1])
+            self.assertTrue(status["windowsBuildScript"])
+            self.assertTrue(status["msys2"])
+            self.assertTrue(status["mingwGcc"])
+            self.assertTrue(status["mingwCmake"])
+            self.assertTrue(status["mingwNinja"])
+            self.assertTrue(status["sdlGpuStaticLib"])
+            self.assertTrue(status["sdlGpuHeader"])
+
+    def test_build_game_command_uses_sdl_gpu_windows_build_script(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            build_script = root / "tools" / "build-windows.ps1"
+            build_script.parent.mkdir(parents=True)
+            build_script.write_text("", encoding="utf-8")
+
+            command = serve_picker.build_game_command(root)
+
+            self.assertEqual(command[:4], ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass"])
+            self.assertEqual(command[4], "-File")
+            self.assertEqual(command[5], str(build_script))
+
+    def test_build_game_command_rejects_missing_build_script(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+
+            with self.assertRaises(serve_picker.BadRequest):
+                serve_picker.build_game_command(root)
 
     def test_run_game_launches_with_packaged_bin_and_mingw_runtime_on_path(self) -> None:
         with tempfile.TemporaryDirectory() as temp:

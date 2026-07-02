@@ -199,7 +199,45 @@
 
     main {
       display: grid;
-      grid-template-rows: 58px 1fr;
+      grid-template-rows: 58px auto 1fr auto;
+    }
+
+    .source-tabs,
+    .tile-pager {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--line);
+      background: #10151d;
+    }
+
+    .source-tabs {
+      overflow-x: auto;
+    }
+
+    .source-tab {
+      flex: 0 0 auto;
+      padding: 6px 10px;
+      white-space: nowrap;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .source-tab.active {
+      color: var(--text);
+      border-color: var(--accent);
+      background: #172231;
+    }
+
+    .tile-pager {
+      justify-content: flex-end;
+      border-top: 1px solid var(--line);
+      border-bottom: 0;
+    }
+
+    .tile-pager button {
+      padding: 6px 10px;
     }
 
     .rltiles-grid {
@@ -344,8 +382,8 @@
       <input class="hidden-input" id="appendTilemapInput" type="file" accept="image/png,image/*">
       <label class="button-like" for="customManifestInput">Names JSON</label>
       <input class="hidden-input" id="customManifestInput" type="file" accept="application/json,.json">
-      <input class="compact-input" id="customTileWidth" type="number" min="1" value="32" title="Custom tile width">
-      <input class="compact-input" id="customTileHeight" type="number" min="1" value="32" title="Custom tile height">
+      <input class="compact-input" id="customTileWidth" type="number" min="1" value="32" title="Custom tile width. Change after loading to re-slice the current sheet.">
+      <input class="compact-input" id="customTileHeight" type="number" min="1" value="32" title="Custom tile height. Use 16x16 for small pixel tilesets.">
       <label class="button-like" title="Hide fully blank custom source tiles">
         <input id="hideBlankTiles" type="checkbox" checked>
         Hide blanks
@@ -379,7 +417,13 @@
         <input id="rlSearch" type="search" placeholder="Search source tiles by name or index">
         <span class="status-line" id="rlCount"></span>
       </div>
+      <div class="source-tabs" id="sourceTabs"></div>
       <div class="rltiles-grid" id="rlGrid"></div>
+      <div class="tile-pager" id="tilePager">
+        <button id="prevTilePage" type="button">Prev</button>
+        <span class="status-line" id="tilePageLabel">Page 1 / 1</span>
+        <button id="nextTilePage" type="button">Next</button>
+      </div>
     </main>
 
     <section class="detail">
@@ -417,6 +461,7 @@
     brogueImage.src = "assets/brogue_original_tiles.png";
     rlImage.src = "assets/rltiles-2d.png";
 
+    const TILE_PAGE_SIZE = 200;
     const originalMapping = {...data.currentMapping.tiles};
     const rlSelections = {...data.currentMapping.tiles};
     const customSelections = {};
@@ -430,9 +475,15 @@
     let pendingCustomNames = [];
     let activeGlyph = data.brogue.tiles[0]?.glyphName ?? null;
     let filteredTiles = data.rltiles.tiles;
+    let activeSourceTab = "all";
+    let tilePage = 0;
 
     const brogueList = document.getElementById("brogueList");
     const rlGrid = document.getElementById("rlGrid");
+    const sourceTabs = document.getElementById("sourceTabs");
+    const prevTilePage = document.getElementById("prevTilePage");
+    const nextTilePage = document.getElementById("nextTilePage");
+    const tilePageLabel = document.getElementById("tilePageLabel");
     const brogueSearch = document.getElementById("brogueSearch");
     const rlSearch = document.getElementById("rlSearch");
     const reviewFilter = document.getElementById("reviewFilter");
@@ -587,10 +638,68 @@
       updateSourceModeControl();
       rlSearch.value = "";
       filteredTiles = [];
+      activeSourceTab = "all";
+      tilePage = 0;
       rlGrid.replaceChildren();
       rlCount.textContent = "0 / 0";
       applyStatus.textContent = statusText;
       renderAll();
+    }
+
+    function sourceTabOptions(catalog) {
+      if (catalog.kind === "custom" && customSource?.sources?.length) {
+        const counts = new Map();
+        for (const tile of catalog.tiles) {
+          counts.set(tile.sourceId, (counts.get(tile.sourceId) || 0) + 1);
+        }
+        return [
+          {id: "all", label: "All", count: catalog.tiles.length},
+          ...customSource.sources.map(source => ({
+            id: source.id,
+            label: customSourceLabel(source),
+            count: counts.get(source.id) || 0
+          }))
+        ];
+      }
+
+      return [
+        {id: "all", label: "All", count: catalog.tiles.length},
+        {id: "rltiles", label: "RLTiles", count: catalog.tiles.length}
+      ];
+    }
+
+    function filterTilesBySourceTab(catalog, tiles) {
+      if (activeSourceTab === "all") return tiles;
+      if (catalog.kind !== "custom") return activeSourceTab === "rltiles" ? tiles : [];
+      return tiles.filter(tile => tile.sourceId === activeSourceTab);
+    }
+
+    function renderSourceTabs(catalog) {
+      const options = sourceTabOptions(catalog);
+      if (!options.some(option => option.id === activeSourceTab)) {
+        activeSourceTab = "all";
+        tilePage = 0;
+      }
+
+      sourceTabs.replaceChildren();
+      for (const option of options) {
+        const tab = document.createElement("button");
+        tab.type = "button";
+        tab.className = `source-tab ${option.id === activeSourceTab ? "active" : ""}`;
+        tab.textContent = `${option.label} ${option.count}`;
+        tab.addEventListener("click", () => {
+          activeSourceTab = option.id;
+          tilePage = 0;
+          renderRlGrid();
+        });
+        sourceTabs.append(tab);
+      }
+    }
+
+    function updateTilePager(pageCount) {
+      prevTilePage.disabled = tilePage <= 0;
+      nextTilePage.disabled = tilePage >= pageCount - 1;
+      tilePageLabel.textContent = `Page ${tilePage + 1} / ${pageCount}`;
     }
 
     function updateSourceModeControl() {
@@ -714,7 +823,8 @@
       const catalog = activeCatalog();
       const selectedTile = activeGlyph ? selectedTileForGlyph(activeGlyph) : null;
       const query = rlSearch.value.trim().toLowerCase();
-      filteredTiles = catalog.tiles.filter(tile => {
+      renderSourceTabs(catalog);
+      filteredTiles = filterTilesBySourceTab(catalog, catalog.tiles).filter(tile => {
         if (!query) return true;
         return tile.name.toLowerCase().includes(query)
           || String(tile.index).includes(query)
@@ -723,10 +833,16 @@
       });
 
       rlGrid.replaceChildren();
-      rlCount.textContent = `${filteredTiles.length} / ${catalog.tiles.length}`;
+      const pageCount = Math.max(1, Math.ceil(filteredTiles.length / TILE_PAGE_SIZE));
+      tilePage = Math.max(0, Math.min(tilePage, pageCount - 1));
+      const start = tilePage * TILE_PAGE_SIZE;
+      const pageTiles = filteredTiles.slice(start, start + TILE_PAGE_SIZE);
+      updateTilePager(pageCount);
+      rlCount.textContent = filteredTiles.length
+        ? `${start + 1}-${start + pageTiles.length} / ${filteredTiles.length}`
+        : `0 / ${catalog.tiles.length}`;
 
-      const visible = filteredTiles.slice(0, 500);
-      for (const tile of visible) {
+      for (const tile of pageTiles) {
         const card = document.createElement("button");
         card.type = "button";
         const isSelected = sourceMode === "custom"
@@ -764,15 +880,15 @@
         rlGrid.append(card);
       }
 
-      if (filteredTiles.length > visible.length) {
-        const more = document.createElement("div");
-        more.className = "status-line";
-        more.textContent = `Showing first ${visible.length}; refine search to see more.`;
-        rlGrid.append(more);
-      } else if (catalog.kind === "custom" && !catalog.tiles.length) {
+      if (catalog.kind === "custom" && !catalog.tiles.length) {
         const empty = document.createElement("div");
         empty.className = "status-line";
         empty.textContent = customSourceLoading ? "Loading tilemap..." : "No custom tiles loaded.";
+        rlGrid.append(empty);
+      } else if (!filteredTiles.length) {
+        const empty = document.createElement("div");
+        empty.className = "status-line";
+        empty.textContent = "No tiles match this source/search.";
         rlGrid.append(empty);
       }
     }
@@ -842,6 +958,8 @@
         sources: customSource.sources.map(source => ({
           id: source.id,
           fileName: source.fileName,
+          type: source.type,
+          path: source.path,
           tileWidth: source.tileWidth,
           tileHeight: source.tileHeight,
           columns: source.columns,
@@ -1093,14 +1211,16 @@
       renderAll();
     }
 
-    function makeCustomSourceRecord({fileName, dataUrl, image, names = [], id = null, tileWidth = null, tileHeight = null, columns = null}) {
+    function makeCustomSourceRecord({fileName, dataUrl, image, names = [], id = null, tileWidth = null, tileHeight = null, columns = null, type = null, path = null, label = null}) {
       const nextId = id || `source_${customSourceCounter++}`;
       const width = Number(tileWidth || customTileWidth.value) || 32;
       const height = Number(tileHeight || customTileHeight.value) || width;
       return {
         id: nextId,
         fileName: fileName || "custom_tilemap.png",
-        label: fileName || nextId,
+        label: label || fileName || nextId,
+        type,
+        path,
         dataUrl,
         image,
         names,
@@ -1108,6 +1228,86 @@
         tileHeight: height,
         columns: Number(columns) || Math.floor(image.naturalWidth / width)
       };
+    }
+
+    function dataUrlForImage(image) {
+      const canvas = document.createElement("canvas");
+      canvas.width = image.naturalWidth;
+      canvas.height = image.naturalHeight;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(image, 0, 0);
+      return canvas.toDataURL("image/png");
+    }
+
+    function rltilesNamesByIndex() {
+      const names = [];
+      for (const tile of data.rltiles.tiles) {
+        names[tile.index] = tile.name;
+      }
+      return names;
+    }
+
+    function promoteRltilesCatalogToCustomSource() {
+      if (customSource?.sources?.length || sourceMode === "custom") return;
+
+      const tileWidth = Number(data.rltiles.atlas.tileSize || data.rltiles.atlas.tileWidth) || 32;
+      const tileHeight = Number(data.rltiles.atlas.tileSize || data.rltiles.atlas.tileHeight) || tileWidth;
+      customSource = makeEmptyCustomSource();
+      customSource.sources.push(makeCustomSourceRecord({
+        id: "rltiles",
+        fileName: "rltiles-2d.png",
+        label: "RLTiles",
+        dataUrl: dataUrlForImage(rlImage),
+        image: rlImage,
+        names: rltilesNamesByIndex(),
+        tileWidth,
+        tileHeight,
+        columns: Number(data.rltiles.atlas.columns) || Math.floor(rlImage.naturalWidth / tileWidth)
+      }));
+
+      replaceObject(customSelections, {});
+      for (const tile of data.brogue.tiles) {
+        const rltilesName = rlSelections[tile.glyphName] || "";
+        const sourceTile = rlByName.get(rltilesName);
+        if (sourceTile) {
+          customSelections[tile.glyphName] = {
+            sourceId: "rltiles",
+            index: sourceTile.index,
+            name: sourceTile.name
+          };
+        }
+      }
+
+      customNames = customSource.sources[0].names;
+      rebuildCustomCatalog(customNames);
+      savedConfigName.value = defaultConfigName();
+    }
+
+    function customTileDimensionsFromInputs() {
+      const width = Math.max(1, Number(customTileWidth.value) || 32);
+      const height = Math.max(1, Number(customTileHeight.value) || width);
+      customTileWidth.value = width;
+      customTileHeight.value = height;
+      return {width, height};
+    }
+
+    function retileCustomSourceFromInputs() {
+      if (!customSource?.sources?.length) return;
+
+      const {width, height} = customTileDimensionsFromInputs();
+      const targets = customSource.sources.length === 1
+        ? customSource.sources
+        : [customSource.sources[customSource.sources.length - 1]];
+
+      for (const source of targets) {
+        source.tileWidth = width;
+        source.tileHeight = height;
+        source.columns = Math.floor(source.image.naturalWidth / width);
+      }
+
+      rebuildCustomCatalog(customNames);
+      const sourceText = targets.length === 1 ? targets[0].fileName : `${targets.length} sheets`;
+      applyStatus.textContent = `Tile size set to ${width}x${height} for ${sourceText}`;
     }
 
     function readImageFile(file) {
@@ -1419,11 +1619,23 @@
     });
     brogueSearch.addEventListener("input", renderBrogueList);
     reviewFilter.addEventListener("change", renderBrogueList);
-    rlSearch.addEventListener("input", renderRlGrid);
+    rlSearch.addEventListener("input", () => {
+      tilePage = 0;
+      renderRlGrid();
+    });
+    prevTilePage.addEventListener("click", () => {
+      tilePage = Math.max(0, tilePage - 1);
+      renderRlGrid();
+    });
+    nextTilePage.addEventListener("click", () => {
+      tilePage++;
+      renderRlGrid();
+    });
     loadTilemapButton.addEventListener("click", () => {
       clearActiveSourceForReplacement();
     });
     appendTilemapButton.addEventListener("click", () => {
+      promoteRltilesCatalogToCustomSource();
       sourceMode = "custom";
       updateSourceModeControl();
       applyStatus.textContent = customSource?.sources?.length
@@ -1479,8 +1691,8 @@
       });
       reader.readAsText(file);
     });
-    customTileWidth.addEventListener("change", () => rebuildCustomCatalog());
-    customTileHeight.addEventListener("change", () => rebuildCustomCatalog());
+    customTileWidth.addEventListener("change", retileCustomSourceFromInputs);
+    customTileHeight.addEventListener("change", retileCustomSourceFromInputs);
     hideBlankTiles.addEventListener("change", () => rebuildCustomCatalog());
     savedConfigSelect.addEventListener("change", () => {
       if (savedConfigSelect.value) savedConfigName.value = savedConfigSelect.value;

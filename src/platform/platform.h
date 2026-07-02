@@ -73,7 +73,7 @@ struct brogueConsole {
         short backRed, short backGreen, short backBlue,
         enum displayGlyph terrainChar,
         short mapX, short mapY, short depth,
-        short fogStatus, short uiOverlay
+        short fogStatus, short uiOverlay, short cursorOverlay
     );
 
     void (*remap)(const char *, const char *);
@@ -99,6 +99,14 @@ struct brogueConsole {
     very start of the program, even before .gameLoop, to set the initial value.
     */
     enum graphicsModes (*setGraphicsMode)(enum graphicsModes mode);
+
+    /*
+    Optional. Emits a short-lived visual-only death effect in graphical tile mode.
+    Color channels are bytes (0..255); style is DEATH_VISUAL_*.
+    */
+    void (*deathVisualEffect)(short mapX, short mapY, short depth,
+                              short red, short green, short blue,
+                              short style);
 };
 
 // defined in platform

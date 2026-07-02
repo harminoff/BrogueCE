@@ -860,6 +860,8 @@ boolean playerMoves(short direction) {
         return false;
     }
 
+    setPlayerFlashlightDirection(initialDirection);
+
     // Save thet keystroke up-front; we'll revert if the player cancels.
     recordKeystroke(directionKeys[initialDirection], false, false);
     boolean committed = false; // as long as this is false, the keystroke can be cancelled

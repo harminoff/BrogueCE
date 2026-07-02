@@ -332,5 +332,6 @@ struct brogueConsole webConsole = {
     web_modifierHeld,
     web_notifyEvent,
     NULL,
+    NULL,
     NULL
 };

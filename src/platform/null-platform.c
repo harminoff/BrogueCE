@@ -33,5 +33,6 @@ struct brogueConsole nullConsole = {
     null_modifier_held,
     NULL,
     NULL,
+    NULL,
     NULL
 };

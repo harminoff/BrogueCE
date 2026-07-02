@@ -13,9 +13,17 @@ def main() -> int:
         "GPU occlusion targets use GPU_LoadTarget": "GPU_LoadTarget" in text,
         "GPU occlusion shader compiles": "GPU_CompileShader" in text and "GPU_LinkShaders" in text,
         "GPU occlusion shader samples light texture": "GPU_SetShaderImage(lightSourceImage" in text,
+        "GPU occlusion shader keeps dark areas readable": "vec3 fog = vec3(0.040, 0.045, 0.062);" in text,
         "GPU occlusion shader activates": "GPU_ActivateShaderProgram(occlusionShaderProgram" in text,
         "GPU light texture is rendered separately": "renderGpuOcclusionLightMap(lightImage->target" in text,
         "GPU scene texture is composited": "renderGpuSceneWithOcclusionShader(target" in text,
+        "GPU occlusion light map has readable base floor": "#define OCCLUSION_DUNGEON_BASE_LIGHT  38" in text
+            and "#define OCCLUSION_EDGE_LIGHT_MIN      48" in text
+            and "renderGpuLightRect(target, gpuRectFromSdlRect(mapRect), OCCLUSION_DUNGEON_BASE_LIGHT);" in text,
+        "GPU occlusion maps are not clipped away from UI": (
+            "GPU_SetClipRect(lightImage->target" not in text
+            and "GPU_SetClipRect(glowImage->target" not in text
+        ),
     }
 
     update = text.index("static void updateScreenWithSdlGpu")

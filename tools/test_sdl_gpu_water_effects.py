@@ -10,6 +10,12 @@ def main() -> int:
     caustics_start = text.find("static void renderGpuWaterCaustics")
     caustics_end = text.find("static void renderGpuFluidShimmer")
     caustics_body = text[caustics_start:caustics_end] if caustics_start >= 0 and caustics_end > caustics_start else ""
+    water_start = text.find("static boolean screenTileIsWaterSurface")
+    water_end = text.find("static LightHaloSpec lightHaloSpecForIndex")
+    water_body = text[water_start:water_end] if water_start >= 0 and water_end > water_start else ""
+    shimmer_start = text.find("static void renderGpuFluidShimmer")
+    shimmer_end = text.find("static void renderGpuChasmDepthOcclusion")
+    shimmer_body = text[shimmer_start:shimmer_end] if shimmer_start >= 0 and shimmer_end > shimmer_start else ""
     checks = {
         "GPU water caustic constants exist": "WATER_CAUSTIC_ALPHA_BASE" in text
             and "WATER_CAUSTIC_BAND_COUNT" in text
@@ -24,6 +30,9 @@ def main() -> int:
             and "causticLine" in text,
         "GPU water caustic renderer exists": "renderGpuWaterCaustics" in text,
         "GPU water caustics are water-only": "screenTileIsWaterSurface(tile, x, y)" in caustics_body,
+        "GPU water classification requires cool water colors": "screenTileLooksCoolWater" in text
+            and "screenTileLooksCoolWater(tile)" in water_body,
+        "GPU fluid shimmer skips non-fluid-colored liquid glyphs": "if (!warmFluid && !bogFluid && !waterFluid)" in shimmer_body,
         "GPU water caustics use shader uniforms": "GPU_ActivateShaderProgram(waterEffectShaderProgram" in caustics_body
             and "GPU_SetUniformf(waterEffectTimeLocation" in caustics_body
             and "GPU_SetUniformfv(waterEffectEdgeMaskLocation" in caustics_body,

@@ -26,6 +26,7 @@ def main() -> int:
         ),
         "GPU blur radius is cell relative": "FOG_BLUR_CELL_RADIUS_PERCENT" in text and "gpuFogBlurRadiusPixels" in text,
         "GPU blur radius is tight enough for wall occlusion": blur_percent <= 28,
+        "GPU blur masks UI margins after blur": "maskGpuBlurredUiMargins" in text,
     }
 
     blur_function = text.find("static GPU_Image *renderGpuBlurredLightMap")
@@ -35,6 +36,16 @@ def main() -> int:
         and "float blurRadiusY = gpuFogBlurRadiusPixels(outputHeight, ROWS)" in text[blur_function:]
         and "renderGpuLightBlurPass(lightImage, lightBlurImageA->target, blurRadiusX / outputWidth, 0.0f" in text[blur_function:]
         and "renderGpuLightBlurPass(lightBlurImageA, lightBlurImageB->target, 0.0f, blurRadiusY / outputHeight" in text[blur_function:]
+    )
+    checks["GPU light blur restores UI to full light"] = (
+        blur_function >= 0
+        and "maskGpuBlurredUiMargins(lightBlurImageB->target, outputWidth, outputHeight, 255, 255, 255, 255)" in text[blur_function:]
+    )
+
+    glow_blur_function = text.find("static GPU_Image *renderGpuBlurredGlowMap")
+    checks["GPU glow blur restores UI to transparent glow"] = (
+        glow_blur_function >= 0
+        and "maskGpuBlurredUiMargins(glowBlurImageB->target, outputWidth, outputHeight, 0, 0, 0, 0)" in text[glow_blur_function:]
     )
 
     update = text.index("static void updateScreenWithSdlGpu")

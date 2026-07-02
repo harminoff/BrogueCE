@@ -231,5 +231,6 @@ struct brogueConsole cursesConsole = {
     modifier_held,
     NULL,
     NULL,
+    NULL,
     NULL
 };

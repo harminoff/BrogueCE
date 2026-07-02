@@ -128,21 +128,11 @@ static const color *cursorHoverColorForTarget(boolean direct, creature *monst, i
 }
 
 static void hiliteCursorCell(short x, short y, const color *hiliteColor, short hiliteStrength, boolean direct) {
-    enum displayGlyph displayChar;
-    color foreColor, backColor, fillColor;
-
-    assureCosmeticRNG;
-
-    getCellAppearance((pos){ x, y }, &displayChar, &foreColor, &backColor);
-    fillColor = *hiliteColor;
-    applyColorAverage(&fillColor, &interfaceBoxColor, direct ? 18 : 32);
-    applyColorAverage(&backColor, &fillColor, direct ? CURSOR_HOVER_FILL_NEAR : CURSOR_HOVER_FILL_DISTANT);
-    applyColorAugment(&foreColor, hiliteColor, hiliteStrength);
-    applyColorAugment(&backColor, hiliteColor, hiliteStrength / 3);
-    separateColors(&foreColor, &backColor);
-    plotCharWithColor(displayChar, mapToWindow((pos){ x, y }), &foreColor, &backColor);
-
-    restoreRNG;
+    (void)x;
+    (void)y;
+    (void)hiliteColor;
+    (void)hiliteStrength;
+    (void)direct;
 }
 
 static color hudPanelBackColor(boolean dim) {
@@ -1357,6 +1347,7 @@ typedef struct displayCellContext {
     short depth;
     short fogStatus;
     short uiOverlay;
+    short cursorOverlay;
 } displayCellContext;
 
 enum {
@@ -1376,7 +1367,8 @@ static displayCellContext emptyDisplayContext(void) {
         .mapY = -1,
         .depth = 0,
         .fogStatus = FOG_STATUS_VISIBLE,
-        .uiOverlay = false
+        .uiOverlay = false,
+        .cursorOverlay = false
     };
 }
 
@@ -1386,7 +1378,8 @@ static boolean displayContextsMatch(const displayCellContext *a, const displayCe
         && a->mapY == b->mapY
         && a->depth == b->depth
         && a->fogStatus == b->fogStatus
-        && a->uiOverlay == b->uiOverlay;
+        && a->uiOverlay == b->uiOverlay
+        && a->cursorOverlay == b->cursorOverlay;
 }
 
 static void clearDisplayContext(windowpos loc) {
@@ -1403,10 +1396,21 @@ static void setDisplayContext(windowpos loc, enum displayGlyph terrainChar, pos 
             .mapY = mapLoc.y,
             .depth = rogue.depthLevel,
             .fogStatus = fogStatus,
-            .uiOverlay = false
+            .uiOverlay = false,
+            .cursorOverlay = false
         };
     }
 }
+
+
+static void preserveDisplayContextAsOverlay(windowpos loc, displayCellContext context) {
+    if (locIsInWindow(loc) && context.mapX >= 0) {
+        context.uiOverlay = true;
+        context.cursorOverlay = false;
+        displayContexts[loc.window_x][loc.window_y] = context;
+    }
+}
+
 
 // Only cells which have changed since the previous commitDraws are actually
 // drawn.
@@ -1443,7 +1447,8 @@ void commitDraws() {
                                 currContext->mapY,
                                 currContext->depth,
                                 currContext->fogStatus,
-                                currContext->uiOverlay
+                                currContext->uiOverlay,
+                                currContext->cursorOverlay
             );
             *lastPlotted = *curr;
             *lastContext = *currContext;
@@ -1470,7 +1475,8 @@ void refreshScreen() {
                                 currContext->mapY,
                                 currContext->depth,
                                 currContext->fogStatus,
-                                currContext->uiOverlay
+                                currContext->uiOverlay,
+                                currContext->cursorOverlay
             );
             // Remember that it was previously plotted, so that
             // commitDraws still knows when it needs updates.
@@ -1652,6 +1658,14 @@ static enum displayGlyph terrainGlyphForCell(pos loc) {
     enum displayGlyph terrainChar = tileCatalog[FLOOR].displayChar;
     enum dungeonLayers layer, maxLayer;
 
+#if GAMEPORT_LIGHTING_PARITY
+    if (!rogue.playbackOmniscience
+        && !playerCanSeeOrSense(loc.x, loc.y)
+        && !(pmapAt(loc)->flags & (ITEM_DETECTED | HAS_PLAYER | DISCOVERED | MAGIC_MAPPED))) {
+        return ' ';
+    }
+#endif
+
     if (!playerCanSeeOrSense(loc.x, loc.y)
         && !(pmapAt(loc)->flags & (ITEM_DETECTED | HAS_PLAYER))
         && (pmapAt(loc)->flags & (DISCOVERED | MAGIC_MAPPED))
@@ -1711,7 +1725,14 @@ static short fogStatusForCell(pos loc) {
         return FOG_STATUS_REMEMBERED;
     }
 
+#if GAMEPORT_LIGHTING_PARITY
     return FOG_STATUS_UNDISCOVERED;
+#else
+    // The GPU flashlight owns visibility now, so unexplored terrain should be
+    // dimmed rather than hidden as black. Gameplay discovery still gates items
+    // and monsters via the DISCOVERED flag.
+    return FOG_STATUS_REMEMBERED;
+#endif
 }
 
 static enum monsterTypes randomAnimateMonster() {
@@ -1788,7 +1809,9 @@ void getCellAppearance(pos loc, enum displayGlyph *returnChar, color *returnFore
             if (pmapAt(loc)->flags & MAGIC_MAPPED) {
                 maxLayer = LIQUID + 1; // Can see only dungeon and liquid layers with magic mapping.
             } else {
-                maxLayer = 0; // Terrain shouldn't influence the tile appearance at all if it hasn't been discovered.
+                // The flashlight rendering still needs the real terrain under
+                // the fog, but items and monsters remain gated separately.
+                maxLayer = NUMBER_TERRAIN_LAYERS;
             }
         } else {
             maxLayer = NUMBER_TERRAIN_LAYERS;
@@ -1798,7 +1821,8 @@ void getCellAppearance(pos loc, enum displayGlyph *returnChar, color *returnFore
             // Gas shows up as a color average, not directly.
             if (pmapAt(loc)->layers[layer] && layer != GAS) {
                 tile = pmapAt(loc)->layers[layer];
-                if (rogue.playbackOmniscience && (tileCatalog[tile].mechFlags & TM_IS_SECRET)) {
+                if ((rogue.playbackOmniscience || !(pmapAt(loc)->flags & DISCOVERED))
+                    && (tileCatalog[tile].mechFlags & TM_IS_SECRET)) {
                     tile = dungeonFeatureCatalog[tileCatalog[tile].discoverType].tile;
                 }
 
@@ -2458,8 +2482,11 @@ void plotCharWithColor(enum displayGlyph inputChar, windowpos loc, const color *
         || loc.window_y < MESSAGE_LINES
         || loc.window_y >= MESSAGE_LINES + DROWS) {
         clearDisplayContext(loc);
+    } else if (inputChar < 256) {
+        clearDisplayContext(loc);
     } else if (displayContexts[loc.window_x][loc.window_y].mapX >= 0) {
         displayContexts[loc.window_x][loc.window_y].uiOverlay = true;
+        displayContexts[loc.window_x][loc.window_y].cursorOverlay = false;
     }
 
     restoreRNG;
@@ -2686,10 +2713,15 @@ void flashForeground(short *x, short *y, const color **flashColor, short *flashS
 
     for (j=frames; j>= 0; j--) {
         for (i=0; i<count; i++) {
+            windowpos loc = mapToWindow((pos){ x[i], y[i] });
+            displayCellContext baseContext = locIsInWindow(loc)
+                ? displayContexts[loc.window_x][loc.window_y]
+                : emptyDisplayContext();
             percent = flashStrength[i] * j / frames;
             newColor = fColor[i];
             applyColorAverage(&newColor, flashColor[i], percent);
-            plotCharWithColor(displayChar[i], mapToWindow((pos){ x[i], y[i] }), &newColor, &(bColor[i]));
+            plotCharWithColor(displayChar[i], loc, &newColor, &(bColor[i]));
+            preserveDisplayContextAsOverlay(loc, baseContext);
         }
         if (j) {
             if (pauseAnimation(16, PAUSE_BEHAVIOR_DEFAULT)) {
@@ -5732,7 +5764,14 @@ void rectangularShading(short x, short y, short width, short height,
     restoreRNG;
 }
 
-#define MIN_DEFAULT_INFO_PANEL_WIDTH    33
+#define MIN_DEFAULT_INFO_PANEL_WIDTH    48
+
+static void constrainTextBoxBounds(short *x, short *width) {
+    *width = min(*width, COLS - 2 * TEXT_BOX_PADDING);
+    *width = max(1, *width);
+    *x = max(TEXT_BOX_PADDING, *x);
+    *x = min(*x, COLS - TEXT_BOX_PADDING - *width);
+}
 
 static void drawTextBoxPanel(short x, short y, short width, short height, const color *backColor) {
     short i, j;
@@ -5801,6 +5840,8 @@ short printTextBox(char *textBuf, short x, short y, short width,
         x2 = x;
     }
 
+    constrainTextBoxBounds(&x2, &width);
+
     while (((lineCount = wrapText(NULL, textBuf, width)) + y2) >= ROWS - 2 && width < COLS-5) {
         // While the text doesn't fit and the width doesn't fill the screen, increase the width.
         width++;
@@ -5809,6 +5850,7 @@ short printTextBox(char *textBuf, short x, short y, short width,
             // move the box one space to the left.
             x2--;
         }
+        constrainTextBoxBounds(&x2, &width);
     }
 
     bx = x2 + width;

@@ -75,9 +75,37 @@ def test_text_box_buttons_are_subtle_not_bright_chrome():
     assert "applyColorAugment(&buttonColor, &white" not in body
 
 
+def test_hover_info_text_boxes_are_wide_and_clamped():
+    text = IO_C.read_text()
+    body = body_after("short printTextBox")
+
+    assert "#define MIN_DEFAULT_INFO_PANEL_WIDTH    48" in text
+    assert "constrainTextBoxBounds(&x2, &width);" in body
+    assert "*width = min(*width, COLS - 2 * TEXT_BOX_PADDING);" in text
+    assert "*x = min(*x, COLS - TEXT_BOX_PADDING - *width);" in text
+
+
+def test_ascii_popups_clear_dungeon_context_before_rendering():
+    body = body_after("void plotCharWithColor")
+
+    assert "inputChar < 256" in body
+    assert "clearDisplayContext(loc);" in body
+    assert "displayContexts[loc.window_x][loc.window_y].uiOverlay = true;" in body
+
+
+def test_cursor_hover_keeps_description_without_redrawing_map_tile():
+    body = body_after("void hiliteCursorCell")
+
+    assert "plotCharWithColor(" not in body
+    assert "markDisplayContextCursorOverlay(" not in body
+
+
 if __name__ == "__main__":
     test_text_box_uses_shared_popup_palette()
     test_print_text_box_normalizes_legacy_interface_color_to_popup_palette()
     test_item_and_monster_details_use_popup_palette_directly()
     test_text_box_buttons_are_subtle_not_bright_chrome()
+    test_hover_info_text_boxes_are_wide_and_clamped()
+    test_ascii_popups_clear_dungeon_context_before_rendering()
+    test_cursor_hover_keeps_description_without_redrawing_map_tile()
     print("hud popup checks passed")

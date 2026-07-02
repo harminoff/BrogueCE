@@ -66,6 +66,10 @@
 #define D_MESSAGE_ITEM_GENERATION       (WIZARD_MODE && 0)
 #define D_MESSAGE_MACHINE_GENERATION    (WIZARD_MODE && 0)
 
+// CursedBrogue renderer parity mode: use GamePort-style fog/lighting presentation
+// and keep the custom flashlight reveal out of gameplay visibility.
+#define GAMEPORT_LIGHTING_PARITY 1
+
 // If enabled, runs a benchmark for the performance of repeatedly updating the screen at the start of the game.
 // #define SCREEN_UPDATE_BENCHMARK
 
@@ -2942,10 +2946,16 @@ extern "C" {
     void plotCharWithContext(enum displayGlyph inputChar,
                              short xLoc, short yLoc,
                              short foreRed, short foreGreen, short foreBlue,
-                             short backRed, short backGreen, short backBlue,
-                             enum displayGlyph terrainChar,
-                             short mapX, short mapY, short depth,
-                             short fogStatus, short uiOverlay);
+                              short backRed, short backGreen, short backBlue,
+                              enum displayGlyph terrainChar,
+                              short mapX, short mapY, short depth,
+                              short fogStatus, short uiOverlay, short cursorOverlay);
+
+#define DEATH_VISUAL_BLOOD 0
+#define DEATH_VISUAL_DUST  1
+    void displayDeathVisualEffect(short mapX, short mapY, short depth,
+                                  short red, short green, short blue,
+                                  short style);
 
     typedef struct PauseBehavior {
         /// If `interuptForMouseMove` is true, then the pause function will return `true`
@@ -3091,6 +3101,7 @@ extern "C" {
     void exposeCreatureToFire(creature *monst);
     void updateFlavorText(void);
     void updatePlayerUnderwaterness(void);
+    void setPlayerFlashlightDirection(short direction);
     boolean monsterShouldFall(creature *monst);
     void applyInstantTileEffectsToCreature(creature *monst);
     void vomit(creature *monst);

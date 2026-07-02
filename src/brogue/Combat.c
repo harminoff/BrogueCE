@@ -1635,12 +1635,58 @@ void addPoison(creature *monst, short durationIncrement, short concentrationIncr
 }
 
 
+static void deathVisualForCreature(creature *decedent,
+                                   short *red, short *green, short *blue,
+                                   short *style) {
+    *style = (decedent->info.flags & MONST_INANIMATE) ? DEATH_VISUAL_DUST : DEATH_VISUAL_BLOOD;
+
+    switch (decedent->info.bloodType) {
+        case DF_GREEN_BLOOD:
+        case DF_WORM_BLOOD:
+            *red = 80;
+            *green = 250;
+            *blue = 123;
+            break;
+        case DF_PURPLE_BLOOD:
+        case DF_ECTOPLASM_BLOOD:
+            *red = 189;
+            *green = 147;
+            *blue = 249;
+            break;
+        case DF_ACID_BLOOD:
+        case DF_ROT_GAS_BLOOD:
+            *red = 139;
+            *green = 233;
+            *blue = 253;
+            break;
+        case DF_ASH_BLOOD:
+        case DF_RUBBLE_BLOOD:
+            *red = 98;
+            *green = 114;
+            *blue = 164;
+            *style = DEATH_VISUAL_DUST;
+            break;
+        case DF_EMBER_BLOOD:
+            *red = 255;
+            *green = 184;
+            *blue = 108;
+            break;
+        case DF_RED_BLOOD:
+        default:
+            *red = 255;
+            *green = 85;
+            *blue = 85;
+            break;
+    }
+}
+
+
 // Marks the decedent as dying, but does not remove it from the monster chain to avoid iterator invalidation;
 // that is done in `removeDeadMonsters`.
 // Use "administrativeDeath" if the monster is being deleted for administrative purposes, as opposed to dying as a result of physical actions.
 // AdministrativeDeath means the monster simply disappears, with no messages, dropped item, DFs or other effect.
 void killCreature(creature *decedent, boolean administrativeDeath) {
-    short x, y;
+    short x, y, effectRed, effectGreen, effectBlue, effectStyle;
     char monstName[DCOLS], buf[DCOLS * 3];
 
     if (decedent->bookkeepingFlags & (MB_IS_DYING | MB_HAS_DIED)) {
@@ -1650,6 +1696,12 @@ void killCreature(creature *decedent, boolean administrativeDeath) {
 
     if (decedent != &player) {
         decedent->bookkeepingFlags |= MB_IS_DYING;
+    }
+
+    if (!administrativeDeath && decedent != &player && canSeeMonster(decedent)) {
+        deathVisualForCreature(decedent, &effectRed, &effectGreen, &effectBlue, &effectStyle);
+        displayDeathVisualEffect(decedent->loc.x, decedent->loc.y, rogue.depthLevel,
+                                 effectRed, effectGreen, effectBlue, effectStyle);
     }
 
     if (rogue.lastTarget == decedent) {

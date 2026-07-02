@@ -24,6 +24,8 @@
 #include "Rogue.h"
 #include "GlobalsBase.h"
 #include "Globals.h"
+#include "tiles.h"
+#include <math.h>
 
 void exposeCreatureToFire(creature *monst) {
     char buf[COLS], buf2[COLS];
@@ -739,6 +741,60 @@ void discoverCell(const short x, const short y) {
     }
 }
 
+#define FLASHLIGHT_REVEAL_RANGE 16
+#define FLASHLIGHT_REVEAL_WIDTH_PERCENT 40
+#define FLASHLIGHT_REVEAL_BLOCKER (T_OBSTRUCTS_PASSABILITY | T_AUTO_DESCENT | T_LAVA_INSTA_DEATH)
+
+static short playerFlashlightDirection = RIGHT;
+
+void setPlayerFlashlightDirection(short direction) {
+    if (direction >= 0 && direction < DIRECTION_COUNT) {
+        playerFlashlightDirection = direction;
+        setTileFlashlightDirection(direction);
+    }
+}
+
+#if !GAMEPORT_LIGHTING_PARITY
+static boolean flashlightRevealConeContainsCell(short dx, short dy) {
+    double directionX = nbDirs[playerFlashlightDirection][0];
+    double directionY = nbDirs[playerFlashlightDirection][1];
+    double directionLength = sqrt(directionX * directionX + directionY * directionY);
+    if (directionLength <= 0.0) {
+        return false;
+    }
+
+    directionX /= directionLength;
+    directionY /= directionLength;
+
+    double projection = dx * directionX + dy * directionY;
+    if (projection <= 0.0 || projection > FLASHLIGHT_REVEAL_RANGE) {
+        return false;
+    }
+
+    double perpendicular = fabs(dx * directionY - dy * directionX);
+    double coneHalfWidth = 0.55 + projection * FLASHLIGHT_REVEAL_WIDTH_PERCENT / 100.0;
+    return perpendicular <= coneHalfWidth;
+}
+
+static void updateFlashlightFieldOfView(void) {
+    short i, j;
+    char grid[DCOLS][DROWS];
+
+    zeroOutGrid(grid);
+    getFOVMask(grid, player.loc.x, player.loc.y, FLASHLIGHT_REVEAL_RANGE * FP_FACTOR, FLASHLIGHT_REVEAL_BLOCKER, 0, false);
+    for (i=0; i<DCOLS; i++) {
+        for (j=0; j<DROWS; j++) {
+            if (grid[i][j]
+                && flashlightRevealConeContainsCell(i - player.loc.x, j - player.loc.y)
+                && !cellHasTerrainFlag((pos){ i, j }, FLASHLIGHT_REVEAL_BLOCKER)) {
+                pmap[i][j].flags |= IN_FIELD_OF_VIEW | VISIBLE;
+                discoverCell(i, j);
+            }
+        }
+    }
+}
+#endif
+
 void updateVision(boolean refreshDisplay) {
     short i, j;
     char grid[DCOLS][DROWS];
@@ -762,6 +818,9 @@ void updateVision(boolean refreshDisplay) {
         }
     }
     pmapAt(player.loc)->flags |= IN_FIELD_OF_VIEW | VISIBLE;
+#if !GAMEPORT_LIGHTING_PARITY
+    updateFlashlightFieldOfView();
+#endif
 
     if (rogue.clairvoyance < 0) {
         discoverCell(player.loc.x, player.loc.y);

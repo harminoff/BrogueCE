@@ -167,11 +167,12 @@ static boolean pollBrogueEvent(rogueEvent *returnEvent, boolean textInput) {
             SDL_Keycode key = event.key.keysym.sym;
 
             if (key == SDLK_PAGEUP) {
-                resizeWindow(max(windowWidth * 11/10, windowWidth + 1), max(windowHeight * 11/10, windowHeight + 1));
+                increaseTileZoom();
+                updateScreen();
                 continue;
             } else if (key == SDLK_PAGEDOWN) {
-                fullScreen = false;
-                resizeWindow(max(windowWidth * 10/11, 1), max(windowHeight * 10/11, 1));
+                decreaseTileZoom();
+                updateScreen();
                 continue;
             } else if (key == SDLK_F11 || key == SDLK_F12
                     || key == SDLK_RETURN && (SDL_GetModState() & KMOD_ALT)) {
@@ -197,10 +198,11 @@ static boolean pollBrogueEvent(rogueEvent *returnEvent, boolean textInput) {
             if (!textInput) {
                 c = applyRemaps(c);
                 if (c == '=' || c == '+') {
-                    resizeWindow(max(windowWidth * 11/10, windowWidth + 1), max(windowHeight * 11/10, windowHeight + 1));
+                    increaseTileZoom();
+                    updateScreen();
                 } else if (c == '-') {
-                    fullScreen = false;
-                    resizeWindow(max(windowWidth * 10/11, 1), max(windowHeight * 10/11, 1));
+                    decreaseTileZoom();
+                    updateScreen();
                 }
             }
 
@@ -219,15 +221,17 @@ static boolean pollBrogueEvent(rogueEvent *returnEvent, boolean textInput) {
                 } else if (event.type == SDL_MOUSEBUTTONUP && event.button.button == SDL_BUTTON_RIGHT) {
                     returnEvent->eventType = RIGHT_MOUSE_UP;
                 }
-                returnEvent->param1 = event.button.x * COLS / windowWidth;
-                returnEvent->param2 = event.button.y * ROWS / windowHeight;
+                windowpos cell = screenPixelToWindowPos(event.button.x, event.button.y);
+                returnEvent->param1 = cell.window_x;
+                returnEvent->param2 = cell.window_y;
                 return true;
             }
         } else if (event.type == SDL_MOUSEMOTION) {
             // We don't want to return on a mouse motion event, because only the last
             // in the queue is important. That's why we just set ret=true
-            int xcell = event.motion.x * COLS / windowWidth,
-                ycell = event.motion.y * ROWS / windowHeight;
+            windowpos cell = screenPixelToWindowPos(event.motion.x, event.motion.y);
+            int xcell = cell.window_x,
+                ycell = cell.window_y;
             if (xcell != mx || ycell != my) {
                 returnEvent->eventType = MOUSE_ENTERED_CELL;
                 returnEvent->param1 = xcell;
@@ -406,13 +410,13 @@ static void _plotCharWithContext(
     short backRed, short backGreen, short backBlue,
     enum displayGlyph terrainChar,
     short mapX, short mapY, short depth,
-    short fogStatus, short uiOverlay
+    short fogStatus, short uiOverlay, short cursorOverlay
 ) {
     updateTileWithContext(y, x, fontIndex(inputChar),
         foreRed, foreGreen, foreBlue,
         backRed, backGreen, backBlue,
         terrainChar ? fontIndex(terrainChar) : 0,
-        mapX, mapY, depth, fogStatus, uiOverlay);
+        mapX, mapY, depth, fogStatus, uiOverlay, cursorOverlay);
 }
 
 
@@ -453,6 +457,13 @@ static enum graphicsModes _setGraphicsMode(enum graphicsModes mode) {
 }
 
 
+static void _deathVisualEffect(short mapX, short mapY, short depth,
+                               short red, short green, short blue,
+                               short style) {
+    spawnTileDeathEffect(mapX, mapY, depth, red, green, blue, style);
+}
+
+
 struct brogueConsole sdlConsole = {
     _gameLoop,
     _pauseForMilliseconds,
@@ -463,5 +474,6 @@ struct brogueConsole sdlConsole = {
     _modifierHeld,
     NULL,
     _takeScreenshot,
-    _setGraphicsMode
+    _setGraphicsMode,
+    _deathVisualEffect
 };

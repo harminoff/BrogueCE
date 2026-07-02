@@ -231,16 +231,16 @@ void plotChar(enum displayGlyph inputChar,
 void plotCharWithContext(enum displayGlyph inputChar,
                          short xLoc, short yLoc,
                          short foreRed, short foreGreen, short foreBlue,
-                         short backRed, short backGreen, short backBlue,
-                         enum displayGlyph terrainChar,
-                         short mapX, short mapY, short depth,
-                         short fogStatus, short uiOverlay) {
+                          short backRed, short backGreen, short backBlue,
+                          enum displayGlyph terrainChar,
+                          short mapX, short mapY, short depth,
+                          short fogStatus, short uiOverlay, short cursorOverlay) {
     if (currentConsole.plotCharWithContext) {
         currentConsole.plotCharWithContext(inputChar, xLoc, yLoc,
                                             foreRed, foreGreen, foreBlue,
                                             backRed, backGreen, backBlue,
                                             terrainChar, mapX, mapY, depth,
-                                            fogStatus, uiOverlay);
+                                            fogStatus, uiOverlay, cursorOverlay);
     } else {
         currentConsole.plotChar(inputChar, xLoc, yLoc,
                                 foreRed, foreGreen, foreBlue,
@@ -282,6 +282,14 @@ enum graphicsModes setGraphicsMode(enum graphicsModes mode) {
         return currentConsole.setGraphicsMode(mode);
     } else {
         return TEXT_GRAPHICS;
+    }
+}
+
+void displayDeathVisualEffect(short mapX, short mapY, short depth,
+                              short red, short green, short blue,
+                              short style) {
+    if (currentConsole.deathVisualEffect) {
+        currentConsole.deathVisualEffect(mapX, mapY, depth, red, green, blue, style);
     }
 }
 
