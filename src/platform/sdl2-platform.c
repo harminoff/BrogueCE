@@ -464,6 +464,22 @@ static void _deathVisualEffect(short mapX, short mapY, short depth,
 }
 
 
+static void _combatHitVisualEffect(short mapX, short mapY,
+                                   short sourceMapX, short sourceMapY,
+                                   short depth, short damage,
+                                   short red, short green, short blue) {
+    spawnTileCombatHitEffect(mapX, mapY, sourceMapX, sourceMapY,
+                             depth, damage, red, green, blue);
+}
+
+
+static void _footstepVisualEffect(short mapX, short mapY,
+                                  short sourceMapX, short sourceMapY,
+                                  short depth) {
+    spawnTileFootstepEffect(mapX, mapY, sourceMapX, sourceMapY, depth);
+}
+
+
 struct brogueConsole sdlConsole = {
     _gameLoop,
     _pauseForMilliseconds,
@@ -475,5 +491,7 @@ struct brogueConsole sdlConsole = {
     NULL,
     _takeScreenshot,
     _setGraphicsMode,
-    _deathVisualEffect
+    _deathVisualEffect,
+    _combatHitVisualEffect,
+    _footstepVisualEffect
 };

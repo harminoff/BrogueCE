@@ -232,5 +232,7 @@ struct brogueConsole cursesConsole = {
     NULL,
     NULL,
     NULL,
+    NULL,
+    NULL,
     NULL
 };

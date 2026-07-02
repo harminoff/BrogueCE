@@ -293,6 +293,24 @@ void displayDeathVisualEffect(short mapX, short mapY, short depth,
     }
 }
 
+void displayCombatHitVisualEffect(short mapX, short mapY,
+                                  short sourceMapX, short sourceMapY,
+                                  short depth, short damage,
+                                  short red, short green, short blue) {
+    if (currentConsole.combatHitVisualEffect) {
+        currentConsole.combatHitVisualEffect(mapX, mapY, sourceMapX, sourceMapY,
+                                             depth, damage, red, green, blue);
+    }
+}
+
+void displayFootstepVisualEffect(short mapX, short mapY,
+                                 short sourceMapX, short sourceMapY,
+                                 short depth) {
+    if (currentConsole.footstepVisualEffect) {
+        currentConsole.footstepVisualEffect(mapX, mapY, sourceMapX, sourceMapY, depth);
+    }
+}
+
 // creates an empty high scores file
 static void initScores() {
     short i;

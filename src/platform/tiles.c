@@ -1,4 +1,5 @@
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <SDL_image.h>
@@ -103,6 +104,19 @@ extern creature player;
 #define DEATH_STAIN_MAX               96
 #define DEATH_STAIN_DOT_COUNT          7
 #define DEATH_STAIN_DURATION_MS    45000
+#define HIT_PARTICLE_MAX             128
+#define HIT_PARTICLE_COUNT            10
+#define HIT_PARTICLE_MIN_SIZE        1.5f
+#define HIT_PARTICLE_MAX_SIZE        4.5f
+#define HIT_POPUP_MAX                 32
+#define HIT_POPUP_DURATION_MS        520
+#define FOOTSTEP_PARTICLE_MAX        160
+#define FOOTSTEP_DUST_COUNT            5
+#define FOOTSTEP_GRASS_COUNT           7
+#define FOOTSTEP_WATER_RIPPLE_COUNT    3
+#define FOOTSTEP_STYLE_DUST            0
+#define FOOTSTEP_STYLE_WATER           1
+#define FOOTSTEP_STYLE_GRASS           2
 #define FLUID_SHIMMER_ALPHA_BASE       6
 #define FLUID_SHIMMER_ALPHA_WAVE      14
 #define WATER_MOTION_WASH_ALPHA        9
@@ -221,6 +235,39 @@ typedef struct DeathStain {
     short style;
 } DeathStain;
 
+typedef struct HitParticle {
+    boolean active;
+    double x, y;
+    double vx, vy;
+    double size;
+    Uint32 birthMs;
+    Uint32 durationMs;
+    Uint8 red, green, blue;
+    short depth;
+} HitParticle;
+
+typedef struct HitPopup {
+    boolean active;
+    double x, y;
+    short damage;
+    Uint32 birthMs;
+    Uint32 durationMs;
+    Uint8 red, green, blue;
+    short depth;
+} HitPopup;
+
+typedef struct FootstepParticle {
+    boolean active;
+    double x, y;
+    double vx, vy;
+    double radius;
+    Uint32 birthMs;
+    Uint32 durationMs;
+    Uint8 red, green, blue;
+    short depth;
+    short style;
+} FootstepParticle;
+
 typedef struct LightHaloSpec {
     boolean active;
     Uint8 red, green, blue;
@@ -290,6 +337,9 @@ static ScreenTile screenTiles[ROWS][COLS];  // buffer for the expected contents 
 static AmbientParticle ambientParticles[AMBIENT_PARTICLE_MAX];
 static DeathParticle deathParticles[DEATH_PARTICLE_MAX];
 static DeathStain deathStains[DEATH_STAIN_MAX];
+static HitParticle hitParticles[HIT_PARTICLE_MAX];
+static HitPopup hitPopups[HIT_POPUP_MAX];
+static FootstepParticle footstepParticles[FOOTSTEP_PARTICLE_MAX];
 static uint32_t ambientRandomState = 0x51A7;
 static uint32_t nextAmbientParticleId = 1;
 static Uint32 lastAmbientParticleSpawnMs = 0;
@@ -3673,6 +3723,255 @@ static void renderGpuDeathStains(GPU_Target *target, int outputWidth, int output
 }
 
 
+static double hitParticleAlpha(const HitParticle *particle, Uint32 nowMs) {
+    double elapsed = (double)(nowMs - particle->birthMs);
+    if (elapsed < 0 || elapsed >= particle->durationMs) {
+        return 0;
+    }
+
+    double progress = elapsed / particle->durationMs;
+    double fadeIn = min(1, elapsed / 32.0);
+    return max(0, min(1, fadeIn * (1.0 - progress) * (1.0 - progress)));
+}
+
+
+static void renderGpuCombatHitParticles(GPU_Target *target, int outputWidth, int outputHeight, Uint32 nowMs) {
+    if (target == NULL) {
+        return;
+    }
+
+    GPU_SetShapeBlending(true);
+    GPU_SetShapeBlendMode(GPU_BLEND_ADD);
+
+    for (int i = 0; i < HIT_PARTICLE_MAX; i++) {
+        HitParticle *particle = &hitParticles[i];
+        if (!particle->active) {
+            continue;
+        }
+        if (nowMs < particle->birthMs) {
+            continue;
+        }
+        if (nowMs - particle->birthMs >= particle->durationMs) {
+            particle->active = false;
+            continue;
+        }
+        if (particle->depth != rogue.depthLevel) {
+            continue;
+        }
+
+        double alpha = hitParticleAlpha(particle, nowMs);
+        if (alpha <= 0) {
+            continue;
+        }
+
+        double elapsed = (double)(nowMs - particle->birthMs);
+        double mapX = particle->x + particle->vx * elapsed;
+        double mapY = particle->y + particle->vy * elapsed;
+        float screenX, screenY, cellSize;
+        if (!gpuMapPointToScreen(mapX, mapY, outputWidth, outputHeight, &screenX, &screenY, &cellSize)) {
+            continue;
+        }
+
+        double progress = elapsed / particle->durationMs;
+        float radius = (float)max(HIT_PARTICLE_MIN_SIZE,
+            min(HIT_PARTICLE_MAX_SIZE, particle->size * cellSize * (1.0 - progress * 0.45)));
+        Uint8 alphaByte = (Uint8)max(0, min(210, round(alpha * 210)));
+        GPU_CircleFilled(target, screenX, screenY, radius,
+            gpuByteColor(particle->red, particle->green, particle->blue, alphaByte));
+    }
+
+    GPU_SetShapeBlendMode(GPU_BLEND_NORMAL);
+}
+
+
+static double hitPopupAlpha(const HitPopup *popup, Uint32 nowMs) {
+    double elapsed = (double)(nowMs - popup->birthMs);
+    if (elapsed < 0 || elapsed >= popup->durationMs) {
+        return 0;
+    }
+
+    double progress = elapsed / popup->durationMs;
+    if (progress < 0.78) {
+        return 1.0;
+    }
+    return max(0, (1.0 - progress) / 0.22);
+}
+
+
+static short footstepStyleForLoc(short mapX, short mapY) {
+    pos loc = { mapX, mapY };
+    if (!coordinatesAreInMap(mapX, mapY)
+        || cellHasTerrainFlag(loc, T_OBSTRUCTS_PASSABILITY | T_AUTO_DESCENT | T_LAVA_INSTA_DEATH)) {
+        return -1;
+    }
+
+    if (cellHasTerrainFlag(loc, T_IS_DEEP_WATER)
+        || cellHasTerrainType(loc, SHALLOW_WATER)
+        || cellHasTerrainType(loc, PUDDLE)
+        || cellHasTerrainType(loc, FLOOD_WATER_DEEP)) {
+        return FOOTSTEP_STYLE_WATER;
+    }
+
+    if (cellHasTerrainType(loc, GRASS)
+        || cellHasTerrainType(loc, DEAD_GRASS)
+        || cellHasTerrainType(loc, GRAY_FUNGUS)
+        || cellHasTerrainType(loc, LUMINESCENT_FUNGUS)
+        || cellHasTerrainType(loc, FOLIAGE)
+        || cellHasTerrainType(loc, DEAD_FOLIAGE)
+        || cellHasTerrainType(loc, TRAMPLED_FOLIAGE)
+        || cellHasTerrainType(loc, FUNGUS_FOREST)
+        || cellHasTerrainType(loc, TRAMPLED_FUNGUS_FOREST)
+        || cellHasTerrainType(loc, ANCIENT_SPIRIT_GRASS)) {
+        return FOOTSTEP_STYLE_GRASS;
+    }
+
+    return FOOTSTEP_STYLE_DUST;
+}
+
+
+static double footstepAlpha(const FootstepParticle *particle, Uint32 nowMs) {
+    double elapsed = (double)(nowMs - particle->birthMs);
+    if (elapsed < 0 || elapsed >= particle->durationMs) {
+        return 0;
+    }
+
+    double progress = elapsed / particle->durationMs;
+    return max(0, min(1, (1.0 - progress) * (1.0 - progress)));
+}
+
+
+static void renderGpuFootstepEffects(GPU_Target *target, int outputWidth, int outputHeight, Uint32 nowMs) {
+    if (target == NULL) {
+        return;
+    }
+
+    GPU_SetShapeBlending(true);
+
+    for (int i = 0; i < FOOTSTEP_PARTICLE_MAX; i++) {
+        FootstepParticle *particle = &footstepParticles[i];
+        if (!particle->active) {
+            continue;
+        }
+        if (nowMs < particle->birthMs) {
+            continue;
+        }
+        if (nowMs - particle->birthMs >= particle->durationMs) {
+            particle->active = false;
+            continue;
+        }
+        if (particle->depth != rogue.depthLevel) {
+            continue;
+        }
+
+        double alpha = footstepAlpha(particle, nowMs);
+        if (alpha <= 0) {
+            continue;
+        }
+
+        double elapsed = (double)(nowMs - particle->birthMs);
+        double progress = elapsed / particle->durationMs;
+        double mapX = particle->x + particle->vx * elapsed;
+        double mapY = particle->y + particle->vy * elapsed;
+        float screenX, screenY, cellSize;
+        if (!gpuMapPointToScreen(mapX, mapY, outputWidth, outputHeight, &screenX, &screenY, &cellSize)) {
+            continue;
+        }
+
+        if (particle->style == FOOTSTEP_STYLE_WATER) {
+            GPU_SetShapeBlendMode(GPU_BLEND_ADD);
+            float radius = (float)max(1.0, particle->radius * cellSize * (0.35 + progress * 1.55));
+            Uint8 alphaByte = (Uint8)max(0, min(170, round(alpha * 155)));
+            GPU_Circle(target, screenX, screenY, radius,
+                gpuByteColor(particle->red, particle->green, particle->blue, alphaByte));
+        } else {
+            GPU_SetShapeBlendMode(particle->style == FOOTSTEP_STYLE_GRASS ? GPU_BLEND_ADD : GPU_BLEND_NORMAL);
+            float radius = (float)max(1.0, particle->radius * cellSize * (1.0 - progress * 0.25));
+            Uint8 alphaByte = (Uint8)max(0, min(190,
+                round(alpha * (particle->style == FOOTSTEP_STYLE_GRASS ? 175 : 135))));
+            GPU_CircleFilled(target, screenX, screenY, radius,
+                gpuByteColor(particle->red, particle->green, particle->blue, alphaByte));
+        }
+    }
+
+    GPU_SetShapeBlendMode(GPU_BLEND_NORMAL);
+}
+
+
+static void renderGpuHitPopupText(GPU_Target *target, const char *text,
+                                  float centerX, float centerY, float glyphSize,
+                                  Uint8 red, Uint8 green, Uint8 blue, Uint8 alpha) {
+    if (GpuTextures[0] == NULL || text[0] == '\0') {
+        return;
+    }
+
+    int length = (int)strlen(text);
+    float totalWidth = glyphSize * length * 0.62f;
+    float startX = centerX - totalWidth * 0.5f;
+
+    for (int pass = 0; pass < 2; pass++) {
+        if (pass == 0) {
+            GPU_SetRGBA(GpuTextures[0], 7, 7, 12, (Uint8)max(0, min(180, alpha * 2 / 3)));
+        } else {
+            GPU_SetRGBA(GpuTextures[0], red, green, blue, alpha);
+        }
+
+        for (int i = 0; i < length; i++) {
+            GPU_Rect dest = {
+                startX + i * glyphSize * 0.62f + (pass == 0 ? glyphSize * 0.06f : 0.0f),
+                centerY + (pass == 0 ? glyphSize * 0.06f : 0.0f),
+                glyphSize,
+                glyphSize
+            };
+            renderGpuTileIndex(target, GpuTextures[0], (short)text[i], dest, 0);
+        }
+    }
+
+    GPU_SetRGBA(GpuTextures[0], 255, 255, 255, 255);
+}
+
+
+static void renderGpuHitPopups(GPU_Target *target, int outputWidth, int outputHeight, Uint32 nowMs) {
+    if (target == NULL || GpuTextures[0] == NULL) {
+        return;
+    }
+
+    for (int i = 0; i < HIT_POPUP_MAX; i++) {
+        HitPopup *popup = &hitPopups[i];
+        if (!popup->active) {
+            continue;
+        }
+        if (nowMs - popup->birthMs >= popup->durationMs) {
+            popup->active = false;
+            continue;
+        }
+        if (popup->depth != rogue.depthLevel) {
+            continue;
+        }
+
+        double alpha = hitPopupAlpha(popup, nowMs);
+        if (alpha <= 0) {
+            continue;
+        }
+
+        double elapsed = (double)(nowMs - popup->birthMs);
+        double progress = elapsed / popup->durationMs;
+        float screenX, screenY, cellSize;
+        if (!gpuMapPointToScreen(popup->x, popup->y - 0.46 * progress,
+                                 outputWidth, outputHeight,
+                                 &screenX, &screenY, &cellSize)) {
+            continue;
+        }
+
+        char text[8];
+        snprintf(text, sizeof(text), "%d", max(0, min(999, popup->damage)));
+        float glyphSize = (float)max(7.0, min(cellSize * 0.52, 22.0));
+        Uint8 alphaByte = (Uint8)max(0, min(255, round(alpha * 235)));
+        renderGpuHitPopupText(target, text, screenX, screenY,
+                              glyphSize, popup->red, popup->green, popup->blue, alphaByte);
+    }
+}
+
+
 static void renderGpuDeathParticles(GPU_Target *target, int outputWidth, int outputHeight, Uint32 nowMs) {
     if (target == NULL) {
         return;
@@ -3844,6 +4143,78 @@ static void renderGpuScreenCellStep(GPU_Target *target, int x, int y, int step, 
 }
 
 
+static void renderGpuScreenCellForegroundStep(GPU_Target *target, int x, int y, int step, int outputWidth, int outputHeight) {
+    if (!screenCellIsDungeonMap(x, y) || screenCellShouldSkipDungeonGlyphOverlay(x, y)) {
+        return;
+    }
+
+    ScreenTile *tile = &screenTiles[y][x];
+    if (!screenTileHasDungeonContext(tile)
+        || (tile->uiOverlay && !screenTileDrawsDungeonEffectOverlay(tile))) {
+        return;
+    }
+
+    short visualCharIndex = foggedVisualCharIndex(tile);
+    if (visualCharIndex < 256 || spriteUnderlayCharIndex(tile, x, y) <= 0) {
+        return;
+    }
+
+    GPU_Rect dest = gpuScreenCellRect(x, y, outputWidth, outputHeight);
+    int tileWidth = (int)round(dest.w);
+    int tileHeight = (int)round(dest.h);
+    if (tileWidth <= 0 || tileHeight <= 0) {
+        return;
+    }
+
+    int textureIndex = (numTextures < 4 ? 0 : (tileWidth > baseTileWidth ? 1 : 0) + (tileHeight > baseTileHeight ? 2 : 0));
+    if (step != textureIndex) {
+        return;
+    }
+
+    int variantX = tile->mapX >= 0 ? tile->mapX : x;
+    int variantY = tile->mapY >= 0 ? tile->mapY : y;
+    short charIndex = terrainVariantCharIndex(visualCharIndex, variantX, variantY, tile->depth);
+    if (tileIndexFillsCell(charIndex) || tileIndexIsSurfaceDecal(charIndex)) {
+        return;
+    }
+
+    int tileRow = charIndex / 16;
+    int tileColumn = charIndex % 16;
+    if (tileEmpty[tileRow][tileColumn]) {
+        return;
+    }
+
+    if (charIndex == G_PLAYER_TILE_INDEX) {
+        int playerSize = min(tileHeight, max(tileWidth, round(tileWidth * 1.9)));
+        dest.x += (tileWidth - playerSize) / 2;
+        dest.y += (tileHeight - playerSize) / 2;
+        dest.w = playerSize;
+        dest.h = playerSize;
+    }
+
+    setGpuFullColorTileModMinimum(GpuTextures[step], tile->foreRed, tile->foreGreen, tile->foreBlue, 42);
+    dest = gpuDungeonTerrainSeamlessDest(dest, x, y, charIndex);
+    renderGpuTileIndex(target, GpuTextures[step], charIndex, dest, step);
+}
+
+
+static void renderGpuDungeonForegroundPass(GPU_Target *target, int outputWidth, int outputHeight) {
+    for (int step = 0; step < numTextures; step++) {
+        for (int x = STAT_BAR_WIDTH + 1; x < STAT_BAR_WIDTH + 1 + DCOLS; x++) {
+            for (int y = MESSAGE_LINES; y < MESSAGE_LINES + DROWS; y++) {
+                renderGpuScreenCellForegroundStep(target, x, y, step, outputWidth, outputHeight);
+            }
+        }
+    }
+
+    for (int step = 0; step < numTextures; step++) {
+        if (GpuTextures[step] != NULL) {
+            GPU_SetRGBA(GpuTextures[step], 255, 255, 255, 255);
+        }
+    }
+}
+
+
 static void renderGpuUiOverlayPass(GPU_Target *target, int outputWidth, int outputHeight) {
     for (int step = -1; step < numTextures; step++) {
         for (int x = 0; x < COLS; x++) {
@@ -3911,7 +4282,11 @@ static void updateScreenWithSdlGpu(void) {
     renderGpuChasmEdgeShadows(target, outputWidth, outputHeight);
 #endif
     renderGpuAmbientParticles(target, outputWidth, outputHeight, nowMs);
+    renderGpuFootstepEffects(target, outputWidth, outputHeight, nowMs);
     renderGpuDeathStains(target, outputWidth, outputHeight, nowMs);
+    renderGpuDungeonForegroundPass(target, outputWidth, outputHeight);
+    renderGpuCombatHitParticles(target, outputWidth, outputHeight, nowMs);
+    renderGpuHitPopups(target, outputWidth, outputHeight, nowMs);
     renderGpuDeathParticles(target, outputWidth, outputHeight, nowMs);
     GPU_UnsetClip(target);
 
@@ -4353,6 +4728,189 @@ void spawnTileDeathEffect(short mapX, short mapY, short depth,
     (void)green;
     (void)blue;
     (void)style;
+#endif
+}
+
+
+void spawnTileCombatHitEffect(short mapX, short mapY,
+                              short sourceMapX, short sourceMapY,
+                              short depth, short damage,
+                              short red, short green, short blue) {
+#ifdef BROGUE_SDL_GPU
+    if (mapX < 0 || mapX >= DCOLS || mapY < 0 || mapY >= DROWS) {
+        return;
+    }
+
+    Uint32 nowMs = SDL_GetTicks();
+    double dx = (double)(mapX - sourceMapX);
+    double dy = (double)(mapY - sourceMapY);
+    double magnitude = sqrt(dx * dx + dy * dy);
+    if (magnitude < 0.01) {
+        dx = 0.0;
+        dy = -1.0;
+        magnitude = 1.0;
+    }
+    dx /= magnitude;
+    dy /= magnitude;
+    double px = -dy;
+    double py = dx;
+
+    Uint8 sparkRed = (Uint8)max(40, min(255, red));
+    Uint8 sparkGreen = (Uint8)max(35, min(255, green));
+    Uint8 sparkBlue = (Uint8)max(35, min(255, blue));
+    int count = min(18, HIT_PARTICLE_COUNT + max(0, damage) / 4);
+    int spawned = 0;
+
+    for (int slot = 0; slot < HIT_PARTICLE_MAX && spawned < count; slot++) {
+        if (hitParticles[slot].active
+            && nowMs - hitParticles[slot].birthMs < hitParticles[slot].durationMs) {
+            continue;
+        }
+
+        double side = (ambientRandomUnit() - 0.5) * 2.0;
+        double back = ambientRandomUnit() * 0.18;
+        double speed = 0.00055 + ambientRandomUnit() * 0.00095;
+        double spray = 0.35 + ambientRandomUnit() * 0.75;
+        double jitterX = (ambientRandomUnit() - 0.5) * 0.14;
+        double jitterY = (ambientRandomUnit() - 0.5) * 0.14;
+
+        hitParticles[slot] = (HitParticle){
+            .active = true,
+            .x = mapX + 0.5 - dx * back + jitterX,
+            .y = mapY + 0.5 - dy * back + jitterY,
+            .vx = (dx * spray + px * side * 0.55) * speed,
+            .vy = (dy * spray + py * side * 0.55) * speed,
+            .size = 0.045 + ambientRandomUnit() * 0.055,
+            .birthMs = nowMs,
+            .durationMs = 150 + (Uint32)(ambientRandomUnit() * 150),
+            .red = sparkRed,
+            .green = sparkGreen,
+            .blue = sparkBlue,
+            .depth = depth
+        };
+        spawned++;
+    }
+
+    int popupSlot = -1;
+    for (int i = 0; i < HIT_POPUP_MAX; i++) {
+        if (!hitPopups[i].active
+            || nowMs - hitPopups[i].birthMs >= hitPopups[i].durationMs) {
+            popupSlot = i;
+            break;
+        }
+    }
+    if (popupSlot >= 0 && damage > 0) {
+        hitPopups[popupSlot] = (HitPopup){
+            .active = true,
+            .x = mapX + 0.5,
+            .y = mapY + 0.18,
+            .damage = damage,
+            .birthMs = nowMs,
+            .durationMs = HIT_POPUP_DURATION_MS,
+            .red = sparkRed,
+            .green = sparkGreen,
+            .blue = sparkBlue,
+            .depth = depth
+        };
+    }
+#else
+    (void)mapX;
+    (void)mapY;
+    (void)sourceMapX;
+    (void)sourceMapY;
+    (void)depth;
+    (void)damage;
+    (void)red;
+    (void)green;
+    (void)blue;
+#endif
+}
+
+
+void spawnTileFootstepEffect(short mapX, short mapY,
+                             short sourceMapX, short sourceMapY,
+                             short depth) {
+#ifdef BROGUE_SDL_GPU
+    short style = footstepStyleForLoc(mapX, mapY);
+    if (style < 0) {
+        return;
+    }
+
+    Uint32 nowMs = SDL_GetTicks();
+    double dx = (double)(mapX - sourceMapX);
+    double dy = (double)(mapY - sourceMapY);
+    double magnitude = sqrt(dx * dx + dy * dy);
+    if (magnitude < 0.01) {
+        dx = 0.0;
+        dy = 1.0;
+        magnitude = 1.0;
+    }
+    dx /= magnitude;
+    dy /= magnitude;
+    double px = -dy;
+    double py = dx;
+
+    int count = style == FOOTSTEP_STYLE_WATER
+        ? FOOTSTEP_WATER_RIPPLE_COUNT
+        : (style == FOOTSTEP_STYLE_GRASS ? FOOTSTEP_GRASS_COUNT : FOOTSTEP_DUST_COUNT);
+    int spawned = 0;
+
+    for (int slot = 0; slot < FOOTSTEP_PARTICLE_MAX && spawned < count; slot++) {
+        if (footstepParticles[slot].active
+            && nowMs - footstepParticles[slot].birthMs < footstepParticles[slot].durationMs) {
+            continue;
+        }
+
+        double side = (ambientRandomUnit() - 0.5) * 0.46;
+        double back = ambientRandomUnit() * 0.30;
+        double rise = style == FOOTSTEP_STYLE_DUST ? -0.00012 : 0.0;
+        Uint8 red = 114;
+        Uint8 green = 118;
+        Uint8 blue = 125;
+        Uint32 duration = 360 + (Uint32)(ambientRandomUnit() * 180);
+        double radius = 0.055 + ambientRandomUnit() * 0.030;
+        double speed = 0.00016 + ambientRandomUnit() * 0.00022;
+
+        if (style == FOOTSTEP_STYLE_WATER) {
+            red = 92;
+            green = 196;
+            blue = 245;
+            duration = 560 + (Uint32)(ambientRandomUnit() * 220);
+            radius = 0.18 + spawned * 0.070 + ambientRandomUnit() * 0.035;
+            speed = 0.0;
+            back *= 0.25;
+        } else if (style == FOOTSTEP_STYLE_GRASS) {
+            red = 92;
+            green = 238;
+            blue = 82;
+            duration = 300 + (Uint32)(ambientRandomUnit() * 160);
+            radius = 0.055 + ambientRandomUnit() * 0.040;
+            speed = 0.00018 + ambientRandomUnit() * 0.00030;
+        }
+
+        footstepParticles[slot] = (FootstepParticle){
+            .active = true,
+            .x = mapX + 0.5 - dx * back + px * side,
+            .y = mapY + 0.58 - dy * back + py * side,
+            .vx = -dx * speed * (0.6 + ambientRandomUnit() * 0.6) + px * side * speed + rise * px,
+            .vy = -dy * speed * (0.6 + ambientRandomUnit() * 0.6) + py * side * speed + rise,
+            .radius = radius,
+            .birthMs = nowMs,
+            .durationMs = duration,
+            .red = red,
+            .green = green,
+            .blue = blue,
+            .depth = depth,
+            .style = style
+        };
+        spawned++;
+    }
+#else
+    (void)mapX;
+    (void)mapY;
+    (void)sourceMapX;
+    (void)sourceMapY;
+    (void)depth;
 #endif
 }
 

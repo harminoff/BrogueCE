@@ -107,6 +107,22 @@ struct brogueConsole {
     void (*deathVisualEffect)(short mapX, short mapY, short depth,
                               short red, short green, short blue,
                               short style);
+
+    /*
+    Optional. Emits a short-lived visual-only hit effect in graphical tile mode.
+    sourceMapX/sourceMapY are the attack origin so renderers can aim the spark.
+    */
+    void (*combatHitVisualEffect)(short mapX, short mapY,
+                                  short sourceMapX, short sourceMapY,
+                                  short depth, short damage,
+                                  short red, short green, short blue);
+
+    /*
+    Optional. Emits a short-lived visual-only movement effect in graphical tile mode.
+    */
+    void (*footstepVisualEffect)(short mapX, short mapY,
+                                 short sourceMapX, short sourceMapY,
+                                 short depth);
 };
 
 // defined in platform

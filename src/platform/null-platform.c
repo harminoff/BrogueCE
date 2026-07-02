@@ -34,5 +34,7 @@ struct brogueConsole nullConsole = {
     NULL,
     NULL,
     NULL,
+    NULL,
+    NULL,
     NULL
 };

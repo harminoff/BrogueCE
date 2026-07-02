@@ -333,5 +333,7 @@ struct brogueConsole webConsole = {
     web_notifyEvent,
     NULL,
     NULL,
+    NULL,
+    NULL,
     NULL
 };

@@ -1188,6 +1188,9 @@ boolean playerMoves(short direction) {
             pmap[x][y].flags &= ~HAS_PLAYER;
             pmapAt(player.loc)->flags |= HAS_PLAYER;
             pmapAt(player.loc)->flags &= ~IS_IN_PATH;
+            if (!player.status[STATUS_LEVITATING]) {
+                displayFootstepVisualEffect(player.loc.x, player.loc.y, x, y, rogue.depthLevel);
+            }
             if (defender && defender->creatureState == MONSTER_ALLY) { // Swap places with ally.
                 pmapAt(defender->loc)->flags &= ~HAS_MONSTER;
                 defender->loc.x = x;

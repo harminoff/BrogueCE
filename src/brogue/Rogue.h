@@ -2956,6 +2956,13 @@ extern "C" {
     void displayDeathVisualEffect(short mapX, short mapY, short depth,
                                   short red, short green, short blue,
                                   short style);
+    void displayCombatHitVisualEffect(short mapX, short mapY,
+                                      short sourceMapX, short sourceMapY,
+                                      short depth, short damage,
+                                      short red, short green, short blue);
+    void displayFootstepVisualEffect(short mapX, short mapY,
+                                     short sourceMapX, short sourceMapY,
+                                     short depth);
 
     typedef struct PauseBehavior {
         /// If `interuptForMouseMove` is true, then the pause function will return `true`

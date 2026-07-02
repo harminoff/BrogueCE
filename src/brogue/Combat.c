@@ -25,6 +25,8 @@
 #include "GlobalsBase.h"
 #include "Globals.h"
 
+static short visualColorChannel(short value, short fallback);
+
 
 /* Combat rules:
  * Each combatant has an accuracy rating. This is the percentage of their attacks that will ordinarily hit;
@@ -1606,6 +1608,17 @@ boolean inflictDamage(creature *attacker, creature *defender,
         if (flashColor && damage > 0) {
             flashMonster(defender, flashColor, MIN_FLASH_STRENGTH + (100 - MIN_FLASH_STRENGTH) * damage / defender->info.maxHP);
         }
+        if (damage > 0 && canSeeMonster(defender)) {
+            const color *hitColor = flashColor ? flashColor : &white;
+            short sourceX = attacker ? attacker->loc.x : defender->loc.x;
+            short sourceY = attacker ? attacker->loc.y : defender->loc.y;
+            displayCombatHitVisualEffect(defender->loc.x, defender->loc.y,
+                                         sourceX, sourceY,
+                                         rogue.depthLevel, damage,
+                                         visualColorChannel(hitColor->red, 235),
+                                         visualColorChannel(hitColor->green, 235),
+                                         visualColorChannel(hitColor->blue, 220));
+        }
     }
 
     refreshSideBar(-1, -1, false);
@@ -1632,6 +1645,14 @@ void addPoison(creature *monst, short durationIncrement, short concentrationIncr
             flashMonster(monst, &poisonColor, 100);
         }
     }
+}
+
+
+static short visualColorChannel(short value, short fallback) {
+    if (value <= 0) {
+        value = fallback;
+    }
+    return max(0, min(255, value));
 }
 
 
