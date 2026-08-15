@@ -99,6 +99,9 @@ extern int windowWidth;
 extern int windowHeight;
 extern boolean fullScreen;
 extern boolean softwareRendering;
+#ifdef BROGUE_ANDROID
+void sdlPrepareForStart(void);
+#endif
 #endif
 
 #ifdef BROGUE_CURSES

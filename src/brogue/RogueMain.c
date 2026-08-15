@@ -27,6 +27,28 @@
 #include "GlobalsBrogue.h"
 #include "GlobalsRapidBrogue.h"
 #include "GlobalsBulletBrogue.h"
+#ifdef BROGUE_ANDROID
+#include "../platform/mobile-ui.h"
+
+static void showMobileEndRunScreen(const char *title, const char *body) {
+    boolean wasPlayback = rogue.playbackMode;
+    rogue.playbackMode = false;
+    mobileUiBeginTextScreen(title, body);
+    waitForAcknowledgment();
+    mobileUiEndTextScreen();
+    rogue.playbackMode = wasPlayback;
+}
+
+static void appendMobileEndRunText(char *destination, size_t destinationSize,
+                                   const char *text) {
+    size_t used;
+    if (!destination || destinationSize == 0 || !text) return;
+    used = strlen(destination);
+    if (used + 1 < destinationSize) {
+        snprintf(destination + used, destinationSize - used, "%s", text);
+    }
+}
+#endif
 
 #include <time.h>
 
@@ -164,9 +186,11 @@ static void welcome() {
     sprintf(buf2, " from the %i%s floor and escape with it!", gameConst->amuletLevel, getOrdinalSuffix(gameConst->amuletLevel));
     strcat(buf, buf2);
     message(buf, 0);
+#ifndef BROGUE_ANDROID
     if (KEYBOARD_LABELS) {
         messageWithColor("Press <?> for help at any time.", &backgroundMessageColor, 0);
     }
+#endif
     flavorMessage("The doors to the dungeon slam shut behind you.");
 }
 
@@ -1048,7 +1072,9 @@ void gameOver(char *killedBy, boolean useCustomPhrasing) {
     char buf[200], highScoreText[200], buf2[200];
     rogueHighScoresEntry theEntry;
     boolean playback;
+#ifndef BROGUE_ANDROID
     rogueEvent theEvent;
+#endif
     item *theItem;
     char recordingFilename[BROGUE_FILENAME_MAX] = {0};
 
@@ -1086,6 +1112,31 @@ void gameOver(char *killedBy, boolean useCustomPhrasing) {
         player.currentHP = 0; // So it shows up empty in the side bar.
         refreshSideBar(-1, -1, false);
         messageWithColor(buf, &badMessageColor, 0);
+#ifdef BROGUE_ANDROID
+        if (!rogue.playbackMode) {
+            brogueButton deathButtons[2] = {{{0}}};
+            initializeButton(&deathButtons[0]);
+            initializeButton(&deathButtons[1]);
+            strcpy(deathButtons[0].text, "Continue");
+            deathButtons[0].hotkey[0] = ACKNOWLEDGE_KEY;
+            deathButtons[0].flags |= B_WIDE_CLICK_AREA;
+            strcpy(deathButtons[1].text, "Inventory");
+            deathButtons[1].hotkey[0] = INVENTORY_KEY;
+            deathButtons[1].flags |= B_WIDE_CLICK_AREA;
+            mobileUiSetNextButtonListContext("GAME OVER", "You die...\n\nView your identified inventory, or continue to the run summary.");
+            short deathButton;
+            do {
+                deathButton = buttonInputLoop(deathButtons, 2, 0, 0, COLS, 4, NULL);
+                if (deathButton == 1) {
+                    for (theItem = packItems->nextItem; theItem != NULL; theItem = theItem->nextItem) {
+                        identify(theItem);
+                        theItem->flags &= ~ITEM_MAGIC_DETECTED;
+                    }
+                    displayInventory(ALL_ITEMS, 0, 0, true, false);
+                }
+            } while (deathButton == 1);
+        }
+#else
         displayMoreSignWithoutWaitingForAcknowledgment();
 
         do {
@@ -1106,6 +1157,7 @@ void gameOver(char *killedBy, boolean useCustomPhrasing) {
             }
         } while (!(theEvent.eventType == KEYSTROKE && (theEvent.param1 == ACKNOWLEDGE_KEY || theEvent.param1 == ESCAPE_KEY)
                    || theEvent.eventType == MOUSE_UP));
+#endif
 
         confirmMessages();
 
@@ -1229,6 +1281,12 @@ void victory(boolean superVictory) {
     boolean qualified, isPlayback;
     
     char recordingFilename[BROGUE_FILENAME_MAX] = {0};
+#ifdef BROGUE_ANDROID
+    char mobileTreasure[TEXT_MAX_LENGTH * 4] = "";
+    char mobileAchievements[TEXT_MAX_LENGTH * 4] = "";
+    char mobileLine[COLS * 3];
+    char mobileItemName[COLS * 3];
+#endif
 
     rogue.gameInProgress = false;
     flushBufferToFile();
@@ -1243,21 +1301,29 @@ void victory(boolean superVictory) {
     //
     if (superVictory) {
         message(    "Light streams through the portal, and you are teleported out of the dungeon.", 0);
+#ifdef BROGUE_ANDROID
+        showMobileEndRunScreen("MASTERED", "Light streams through the portal, and you are teleported out of the dungeon.\n\nCongratulations; you have transcended the Dungeons of Doom!");
+#else
         screenDisplayBuffer dbuf = displayBuffer;
         funkyFade(&dbuf, &superVictoryColor, 0, 240, mapToWindowX(player.loc.x), mapToWindowY(player.loc.y), false);
         displayMoreSign();
         printString("Congratulations; you have transcended the Dungeons of Doom!                 ", mapToWindowX(0), mapToWindowY(-1), &black, &white, 0);
         displayMoreSign();
         clearDisplayBuffer(&dbuf);
+#endif
         deleteMessages();
         strcpy(displayedMessage[0], "You retire in splendor, forever renowned for your remarkable triumph.     ");
     } else {
         message(    "You are bathed in sunlight as you throw open the heavy doors.", 0);
+#ifdef BROGUE_ANDROID
+        showMobileEndRunScreen("ESCAPED", "You are bathed in sunlight as you throw open the heavy doors.\n\nCongratulations; you have escaped from the Dungeons of Doom!");
+#else
         screenDisplayBuffer dbuf = displayBuffer;
         funkyFade(&dbuf, &white, 0, 240, mapToWindowX(player.loc.x), mapToWindowY(player.loc.y), false);
         displayMoreSign();
         printString("Congratulations; you have escaped from the Dungeons of Doom!     ", mapToWindowX(0), mapToWindowY(-1), &black, &white, 0);
         displayMoreSign();
+#endif
         deleteMessages();
         strcpy(displayedMessage[0], "You sell your treasures and live out your days in fame and glory.");
     }
@@ -1269,6 +1335,9 @@ void victory(boolean superVictory) {
     // Second screen - Show inventory and item's value
     //
     printString(displayedMessage[0], mapToWindowX(0), mapToWindowY(-1), &white, &black, &dbuf);
+#ifdef BROGUE_ANDROID
+    snprintf(mobileTreasure, sizeof(mobileTreasure), "%s\n\nGOLD  %li\n", displayedMessage[0], rogue.gold);
+#endif
 
     plotCharToBuffer(G_GOLD, mapToWindow((pos){ 2, 1 }), &yellow, &black, &dbuf);
     printString("Gold", mapToWindowX(4), mapToWindowY(1), &white, &black, &dbuf);
@@ -1286,11 +1355,18 @@ void victory(boolean superVictory) {
             sprintf(buf, "%li", max(0, itemValue(theItem) * 2));
             printString(buf, mapToWindowX(60), min(ROWS-1, i + 1), &itemMessageColor, &black, &dbuf);
             totalValue += max(0, itemValue(theItem) * 2);
+#ifdef BROGUE_ANDROID
+            snprintf(mobileLine, sizeof(mobileLine), "BIRTHRIGHT OF YENDOR  %li\n", max(0, itemValue(theItem) * 2));
+            appendMobileEndRunText(mobileTreasure, sizeof(mobileTreasure), mobileLine);
+#endif
             i++;
         } else {
             identify(theItem);
             itemName(theItem, buf, true, true, &white);
             upperCase(buf);
+#ifdef BROGUE_ANDROID
+            snprintf(mobileItemName, sizeof(mobileItemName), "%s", buf);
+#endif
 
             plotCharToBuffer(theItem->displayChar, (windowpos){ mapToWindowX(2), min(ROWS-1, i + 1) }, &yellow, &black, &dbuf);
             printString(buf, mapToWindowX(4), min(ROWS-1, i + 1), &white, &black, &dbuf);
@@ -1301,6 +1377,10 @@ void victory(boolean superVictory) {
             }
 
             totalValue += max(0, itemValue(theItem));
+#ifdef BROGUE_ANDROID
+            snprintf(mobileLine, sizeof(mobileLine), "%s  %li\n", mobileItemName, max(0, itemValue(theItem)));
+            appendMobileEndRunText(mobileTreasure, sizeof(mobileTreasure), mobileLine);
+#endif
             i++;
         }
     }
@@ -1309,22 +1389,39 @@ void victory(boolean superVictory) {
     sprintf(buf, "%li", totalValue);
     printString(buf, mapToWindowX(60), min(ROWS-1, i + 1), &lightBlue, &black, &dbuf);
 
+#ifdef BROGUE_ANDROID
+    snprintf(mobileLine, sizeof(mobileLine), "\nTOTAL  %li", totalValue);
+    appendMobileEndRunText(mobileTreasure, sizeof(mobileTreasure), mobileLine);
+    showMobileEndRunScreen("TREASURE", mobileTreasure);
+#else
     funkyFade(&dbuf, &white, 0, 120, COLS/2, ROWS/2, true);
     displayMoreSign();
+#endif
 
     //
     // Third screen - List of achievements with recording save prompt
     //
+#ifdef BROGUE_ANDROID
+    snprintf(mobileAchievements, sizeof(mobileAchievements), "%s\n\nACHIEVEMENTS\n\n", superVictory ? "Your mastery is recorded." : "Your escape is recorded.");
+#else
     blackOutScreen();
+#endif
 
     i = 4;
+#ifndef BROGUE_ANDROID
     printString("Achievements", mapToWindowX(2), i++, &lightBlue, &black, NULL);
+#endif
 
     i++;
     for (j = 0; i < ROWS && j < gameConst->numberFeats; j++) {
         if (rogue.featRecord[j]) {
             sprintf(buf, "%s: %s", featTable[j].name, featTable[j].description);
+#ifdef BROGUE_ANDROID
+            snprintf(mobileLine, sizeof(mobileLine), "%s\n\n", buf);
+            appendMobileEndRunText(mobileAchievements, sizeof(mobileAchievements), mobileLine);
+#else
             printString(buf, mapToWindowX(2), i, &advancementMessageColor, &black, NULL);
+#endif
             i++;
         }
     }
@@ -1354,7 +1451,11 @@ void victory(boolean superVictory) {
     rogue.playbackMode = false;
     rogue.playbackMode = isPlayback;
 
+#ifdef BROGUE_ANDROID
+    showMobileEndRunScreen("ACHIEVEMENTS", mobileAchievements);
+#else
     displayMoreSign();
+#endif
 
     if (serverMode) {
         saveRecordingNoPrompt(recordingFilename);

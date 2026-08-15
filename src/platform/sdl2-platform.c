@@ -2,10 +2,19 @@
 #include <unistd.h>
 #endif
 
+#ifdef BROGUE_ANDROID
+#include <unistd.h>
+#endif
+
 #include <limits.h>
+#ifndef BROGUE_ANDROID
 #include <SDL_image.h>
+#endif
 #include "platform.h"
 #include "tiles.h"
+#ifdef BROGUE_ANDROID
+#include "mobile-ui.h"
+#endif
 
 #define PAUSE_BETWEEN_EVENT_POLLING     36L//17
 #define MAX_REMAPS  128
@@ -28,10 +37,12 @@ static void sdlfatal(char *file, int line) {
 }
 
 
+#ifndef BROGUE_ANDROID
 static void imgfatal(char *file, int line) {
     fprintf(stderr, "Fatal SDL_image error (%s:%d): %s\n", file, line, IMG_GetError());
     exit(EXIT_STATUS_FAILURE_PLATFORM_ERROR);
 }
+#endif
 
 
 /*
@@ -153,18 +164,65 @@ static boolean pollBrogueEvent(rogueEvent *returnEvent, boolean textInput) {
     SDL_Event event;
     boolean ret = false;
 
+#ifdef BROGUE_ANDROID
+    static boolean textInputActive = false;
+    boolean useIme = textInput;
+    /* Numeric entry is rendered by the Brogue keypad so Android's IME cannot
+       cover the prompt or inject locale-specific punctuation. */
+    if (mobileUiNumericPromptActive()) useIme = false;
+    if (useIme != textInputActive) {
+        if (useIme) SDL_StartTextInput();
+        else SDL_StopTextInput();
+        textInputActive = useIme;
+    }
+    if (mobileUiPollRepeat(returnEvent)) return true;
+#endif
+
 
     // ~ for (int i=0; i < 100 && SDL_PollEvent(&event); i++) {
     while (SDL_PollEvent(&event)) {
         if (event.type == SDL_QUIT) {
+#ifdef BROGUE_ANDROID
+            /* Do not terminate the Android process from an SDL callback.  Let
+               Brogue consume Escape through its normal menu/save path; the
+               native main then returns normally after rogueMain finishes. */
+            quitImmediately();
+            mobileUiCancelTouches();
+            returnEvent->eventType = KEYSTROKE;
+            returnEvent->param1 = ESCAPE_KEY;
+            return true;
+#else
             // the player clicked the X button!
             SDL_Quit();
             int statusCode = quitImmediately();
             exit(statusCode);
+#endif
         } else if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_RESIZED) {
             resizeWindow(event.window.data1, event.window.data2);
+#ifdef BROGUE_ANDROID
+        } else if (event.type == SDL_RENDER_TARGETS_RESET
+                   || event.type == SDL_RENDER_DEVICE_RESET) {
+            resetTiles();
+            mobileUiCancelTouches();
+        } else if (event.type == SDL_APP_WILLENTERBACKGROUND) {
+            if (rogue.recording) flushBufferToFile();
+            mobileUiCancelTouches();
+            SDL_StopTextInput();
+        } else if (event.type == SDL_APP_DIDENTERFOREGROUND) {
+            resetTiles();
+            resizeWindow(-1, -1);
+            mobileUiCancelTouches();
         } else if (event.type == SDL_KEYDOWN) {
             SDL_Keycode key = event.key.keysym.sym;
+
+            if (key == SDLK_AC_BACK) {
+                mobileUiHandleBack(returnEvent);
+                return true;
+            }
+#else
+        } else if (event.type == SDL_KEYDOWN) {
+            SDL_Keycode key = event.key.keysym.sym;
+#endif
 
             if (key == SDLK_PAGEUP) {
                 resizeWindow(max(windowWidth * 11/10, windowWidth + 1), max(windowHeight * 11/10, windowHeight + 1));
@@ -184,7 +242,21 @@ static boolean pollBrogueEvent(rogueEvent *returnEvent, boolean textInput) {
                 returnEvent->eventType = KEYSTROKE;
                 return true;
             }
+#ifdef BROGUE_ANDROID
+        } else if (event.type == SDL_FINGERDOWN
+                   || event.type == SDL_FINGERUP
+                   || event.type == SDL_FINGERMOTION) {
+            /* SDL2's Android backend also emits a pixel-coordinate mouse
+               stream for the primary finger (tagged SDL_TOUCH_MOUSEID).  The
+               mouse stream is authoritative below: using both streams can
+               double-fire a command, while relying on normalized finger
+               coordinates alone has proven unreliable across edge-to-edge
+               surface/window sizes. */
+            continue;
         } else if (event.type == SDL_TEXTINPUT && (unsigned char)(event.text.text[0]) < 0x80) {
+#else
+        } else if (event.type == SDL_TEXTINPUT && (unsigned char)(event.text.text[0]) < 0x80) {
+#endif
             /*
             It's difficult/impossible to check what characters are on the
             shifts of keys. So to detect '&', '>' etc. reliably we need to
@@ -209,6 +281,23 @@ static boolean pollBrogueEvent(rogueEvent *returnEvent, boolean textInput) {
             // ~ printf("textinput %s\n", event.text.text);
             return true;
         } else if (event.type == SDL_MOUSEBUTTONDOWN || event.type == SDL_MOUSEBUTTONUP) {
+#ifdef BROGUE_ANDROID
+            /* SDL_TOUCH_MOUSEID is the primary physical-finger path on
+               Android. Stylus, accessibility, DeX, and injected taps arrive
+               through the same pixel-coordinate branch with another id. */
+            if (event.button.button == SDL_BUTTON_LEFT) {
+                float normalizedX = (float)event.button.x / max(1, windowWidth);
+                float normalizedY = (float)event.button.y / max(1, windowHeight);
+                boolean handled = event.type == SDL_MOUSEBUTTONDOWN
+                    ? mobileUiHandleTouchDown(normalizedX, normalizedY, returnEvent)
+                    : mobileUiHandleTouchUp(normalizedX, normalizedY, returnEvent);
+                if (handled) {
+                    if (returnEvent->eventType != EVENT_ERROR) return true;
+                    ret = false;
+                    continue;
+                }
+            }
+#endif
             if (event.button.button == SDL_BUTTON_LEFT || event.button.button == SDL_BUTTON_RIGHT) {
                 if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_LEFT) {
                     returnEvent->eventType = MOUSE_DOWN;
@@ -224,6 +313,12 @@ static boolean pollBrogueEvent(rogueEvent *returnEvent, boolean textInput) {
                 return true;
             }
         } else if (event.type == SDL_MOUSEMOTION) {
+#ifdef BROGUE_ANDROID
+            /* Touch movement is consumed by the mobile pointer's down/up
+               state. Do not leak its synthetic hover into Brogue's desktop
+               cell input between the two button events. */
+            if (event.motion.which == SDL_TOUCH_MOUSEID) continue;
+#endif
             // We don't want to return on a mouse motion event, because only the last
             // in the queue is important. That's why we just set ret=true
             int xcell = event.motion.x * COLS / windowWidth,
@@ -241,6 +336,24 @@ static boolean pollBrogueEvent(rogueEvent *returnEvent, boolean textInput) {
 
     return ret;
 }
+
+
+#ifdef BROGUE_ANDROID
+void sdlPrepareForStart(void) {
+    const char *assetPath = getenv("BROGUE_DATA_DIR");
+    const char *userPath = getenv("BROGUE_USER_DIR");
+
+    if (assetPath && assetPath[0]) {
+        strncpy(dataDirectory, assetPath, BROGUE_FILENAME_MAX - 1);
+        dataDirectory[BROGUE_FILENAME_MAX - 1] = '\0';
+    }
+
+    if (userPath && userPath[0] && chdir(userPath) != 0) {
+        fprintf(stderr, "Failed to change to the Android user directory: %s\n", userPath);
+        exit(EXIT_STATUS_FAILURE_PLATFORM_ERROR);
+    }
+}
+#endif
 
 
 static void _gameLoop() {
@@ -265,9 +378,19 @@ static void _gameLoop() {
     free(path);
 #endif
 
+#ifdef BROGUE_ANDROID
+    /* Use one deterministic Android pointer stream. SDL2 generates mouse
+       events from the primary touch by default; request that behavior
+       explicitly because the mobile UI consumes SDL_TOUCH_MOUSEID events. */
+    SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "1");
+    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_GAMECONTROLLER) < 0) sdlfatal(__FILE__, __LINE__);
+#else
     if (SDL_Init(SDL_INIT_VIDEO) < 0) sdlfatal(__FILE__, __LINE__);
+#endif
 
+#ifndef BROGUE_ANDROID
     if (!(IMG_Init(IMG_INIT_PNG) & IMG_INIT_PNG)) imgfatal(__FILE__, __LINE__);
+#endif
 
     initTiles();
 
@@ -279,7 +402,14 @@ static void _gameLoop() {
 
     SDL_Quit();
 
+#ifdef BROGUE_ANDROID
+    /* SDL2's Android glue owns the process.  Returning lets it tear down the
+       Activity cleanly instead of calling exit() from native code. */
+    (void)statusCode;
+    return;
+#else
     exit(statusCode);
+#endif
 }
 
 static long lastDelayTime = 0;
@@ -416,11 +546,15 @@ static boolean _takeScreenshot() {
 
     // choose filename
     char screenshotFilepath[BROGUE_FILENAME_MAX];
+#ifdef BROGUE_ANDROID
+    getAvailableFilePath(screenshotFilepath, "Screenshot", ".bmp");
+    strcat(screenshotFilepath, ".bmp");
+    SDL_SaveBMP(screenshot, screenshotFilepath);
+#else
     getAvailableFilePath(screenshotFilepath, "Screenshot", SCREENSHOT_SUFFIX);
     strcat(screenshotFilepath, SCREENSHOT_SUFFIX);
-
-    // save to PNG
     IMG_SavePNG(screenshot, screenshotFilepath);
+#endif
     SDL_FreeSurface(screenshot);
 
     return true;

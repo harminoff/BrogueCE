@@ -25,6 +25,9 @@
 #include "Rogue.h"
 #include "GlobalsBase.h"
 #include "Globals.h"
+#ifdef BROGUE_ANDROID
+#include "mobile-ui.h"
+#endif
 
 #define MAGIC_POLARITY_BENEVOLENT 1
 #define MAGIC_POLARITY_MALEVOLENT -1
@@ -3019,8 +3022,14 @@ char displayInventory(unsigned short categoryMask,
         // Do the button loop.
         highlightItemLine = -1;
         restoreDisplayBuffer(&rbuf);   // Remove the inventory display while the buttons are active,
-                                            // since they look the same and we don't want their opacities to stack.
+                                             // since they look the same and we don't want their opacities to stack.
 
+#ifdef BROGUE_ANDROID
+        mobileUiSetNextButtonListContext("INVENTORY",
+                                         waitForAcknowledge
+                                             ? "Tap an item to inspect it."
+                                             : "Choose an item for this action.");
+#endif
         highlightItemLine = buttonInputLoop(buttons,
                                             itemCount + extraLineCount + 2, // the 2 is for up/down hotkeys
                                             COLS - maxLength,
@@ -5651,6 +5660,10 @@ boolean chooseTarget(pos *returnLoc,
         return true;
     }
 
+#ifdef BROGUE_ANDROID
+    mobileUiBeginTargeting(targetMode == AUTOTARGET_MODE_THROW ? "THROW" : "AIM");
+#endif
+
     oldRNG = rogue.RNG;
     rogue.RNG = RNG_COSMETIC;
 
@@ -5693,6 +5706,9 @@ boolean chooseTarget(pos *returnLoc,
             hiliteTrajectory(coordinates, numCells, true, &theBolt, &trajColor);
             confirmMessages();
             rogue.cursorLoc = INVALID_POS;
+#ifdef BROGUE_ANDROID
+            mobileUiEndTargeting();
+#endif
             restoreRNG;
             return false;
         }
@@ -5754,6 +5770,9 @@ boolean chooseTarget(pos *returnLoc,
 
     if (posEq(originLoc, targetLoc)) {
         confirmMessages();
+#ifdef BROGUE_ANDROID
+        mobileUiEndTargeting();
+#endif
         restoreRNG;
         rogue.cursorLoc = INVALID_POS;
         return false;
@@ -5765,6 +5784,9 @@ boolean chooseTarget(pos *returnLoc,
     }
 
     *returnLoc = targetLoc;
+#ifdef BROGUE_ANDROID
+    mobileUiEndTargeting();
+#endif
     restoreRNG;
     rogue.cursorLoc = INVALID_POS;
     return true;

@@ -26,6 +26,9 @@
 #include "Globals.h"
 #include <math.h>
 #include <time.h>
+#ifdef BROGUE_ANDROID
+#include "mobile-ui.h"
+#endif
 
 // Draws the smooth gradient that appears on a button when you hover over or depress it.
 // Returns the percentage by which the current tile should be averaged toward a hilite color.
@@ -338,6 +341,10 @@ short buttonInputLoop(brogueButton *buttons,
     
     initializeButtonState(&state, buttons, buttonCount, winX, winY, winWidth, winHeight);
 
+#ifdef BROGUE_ANDROID
+    mobileUiBeginButtonList(buttons, buttonCount);
+#endif
+
     do {
         screenDisplayBuffer dbuf;
         clearDisplayBuffer(&dbuf);
@@ -348,7 +355,13 @@ short buttonInputLoop(brogueButton *buttons,
         overlayDisplayBuffer(&dbuf);
 
         // Get input.
-        nextBrogueEvent(&theEvent, true, false, false);
+        nextBrogueEvent(&theEvent,
+#ifdef BROGUE_ANDROID
+                        false,
+#else
+                        true,
+#endif
+                        false, false);
 
         // Process the input.
         button = processButtonInput(&state, &canceled, &theEvent);
@@ -361,6 +374,10 @@ short buttonInputLoop(brogueButton *buttons,
     if (returnEvent) {
         *returnEvent = theEvent;
     }
+
+#ifdef BROGUE_ANDROID
+    mobileUiEndButtonList();
+#endif
 
     restoreRNG;
 

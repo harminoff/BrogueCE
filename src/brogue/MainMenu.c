@@ -24,6 +24,9 @@
 #include "Rogue.h"
 #include "GlobalsBase.h"
 #include "Globals.h"
+#ifdef BROGUE_ANDROID
+#include "mobile-ui.h"
+#endif
 #include <time.h>
 #include <limits.h>
 
@@ -411,6 +414,9 @@ static void chooseGameVariant() {
     initializeMainMenuButton(&(buttons[2]), "   Bu%sl%slet Brogue   ", 'l', 'L', NG_NOTHING);
 
     const SavedDisplayBuffer rbuf = saveDisplayBuffer();
+#ifdef BROGUE_ANDROID
+    mobileUiSetNextButtonListContext("CHOOSE VARIANT", NULL);
+#endif
     gameVariantChoice = printTextBox(textBuf, 20, 7, 45, &white, &black, buttons, 3);
     restoreDisplayBuffer(&rbuf);
 
@@ -453,6 +459,9 @@ static void chooseGameMode() {
     initializeMainMenuButton(&(buttons[1]), "       %sE%sasy        ", 'e', 'E', NG_NOTHING);
     initializeMainMenuButton(&(buttons[2]), "      %sN%sormal       ", 'n', 'N', NG_NOTHING);
     const SavedDisplayBuffer rbuf = saveDisplayBuffer();
+#ifdef BROGUE_ANDROID
+    mobileUiSetNextButtonListContext("CHOOSE MODE", NULL);
+#endif
     gameMode = printTextBox(textBuf, 10, 5, 66, &white, &black, buttons, 3);
     restoreDisplayBuffer(&rbuf);
     if (gameMode == 0) {
@@ -534,11 +543,16 @@ static void titleMenu() {
     windowpos quitButtonPosition = {COLS - 20, ROWS - 3};
     initializeMainMenu(&mainMenu, mainButtons, quitButtonPosition, &mainShadowBuf);
 
+#ifdef BROGUE_ANDROID
+    mobileUiBeginButtonList(mainButtons, MAIN_MENU_BUTTON_COUNT);
+    mobileUiSetButtonListContext("BROGUE", "A touch-first port of Brogue Community Edition.");
+#endif
+
     // Display the title and flames
     initializeMenuFlames(true, colors, colorStorage, colorSources, flames, mask);
     rogue.creaturesWillFlashThisTurn = false; // total unconscionable hack
 
-    rogueEvent theEvent;
+    rogueEvent theEvent = {.eventType = EVENT_ERROR};
     short mainIndex = -1;
     short flyoutIndex = -1;
     windowpos bPos;
@@ -546,9 +560,23 @@ static void titleMenu() {
     // Outer loop for menu navigation (showing/hiding the flyout menus). Repeat until the user selects
     // a button with a command handled by mainBrogueJunction.
     do {
+        /* The prior main-menu keystroke opens a flyout, but it must not also
+           terminate every subsequent flyout input cycle. Besides spinning the
+           title loop, that repeatedly rebuilt the flyout array while Android's
+           renderer was reading it, producing missing cards and lost touches. */
+        theEvent.eventType = EVENT_ERROR;
         if (isFlyoutActive()) {
             bPos = getNextGameButtonPos(mainButtons);
             initializeFlyoutMenu(&flyoutMenu, &flyoutShadowBuf, flyoutButtons, (windowpos){FLYOUT_X, bPos.window_y});
+#ifdef BROGUE_ANDROID
+            mobileUiBeginButtonList(flyoutMenu.buttons, flyoutMenu.buttonCount);
+            mobileUiSetButtonListContext(rogue.nextGame == NG_FLYOUT_PLAY ? "PLAY" : "VIEW", NULL);
+#endif
+        } else {
+#ifdef BROGUE_ANDROID
+            mobileUiBeginButtonList(mainButtons, MAIN_MENU_BUTTON_COUNT);
+            mobileUiSetButtonListContext("BROGUE", "A touch-first port of Brogue Community Edition.");
+#endif
         }
 
         // Inner input loop until the user selects a button or presses a key. For mouse input, a button
@@ -618,6 +646,9 @@ static void titleMenu() {
         } while (theEvent.eventType != MOUSE_UP && theEvent.eventType != KEYSTROKE && (isFlyoutActive() || rogue.nextGame == NG_NOTHING));
     } while (isFlyoutActive() || rogue.nextGame == NG_NOTHING);
     drawMenuFlames(flames, mask);
+#ifdef BROGUE_ANDROID
+    mobileUiEndButtonList();
+#endif
 }
 
 // Closes Brogue without any further prompts, animations, or user interaction.
@@ -818,6 +849,9 @@ boolean dialogChooseFile(char *path, const char *suffix, const char *prompt) {
 //              printf("\n   (button name)Sanity check BEFORE: %s", buttons[j].text);
 //          }
 
+#ifdef BROGUE_ANDROID
+            mobileUiSetNextButtonListContext("CHOOSE FILE", prompt);
+#endif
             i = buttonInputLoop(buttons,
                                 min(count - currentPageStart, FILES_ON_PAGE_MAX) + (count > FILES_ON_PAGE_MAX ? 2 : 0),
                                 x,
@@ -1020,6 +1054,28 @@ static void viewGameStats(void) {
         recentAverageDepth = (float) recentStats.cumulativeLevels / recentStats.games;
     }
 
+#ifdef BROGUE_ANDROID
+    char mobileStats[TEXT_MAX_LENGTH];
+    snprintf(mobileStats, sizeof(mobileStats),
+             "ALL TIME / RECENT\n"
+             "GAMES %i / %i    WON %i / %i\n"
+             "WIN RATE %.1f%% / %.1f%%\n"
+             "ESCAPED %i / %i    MASTERED %i / %i\n"
+             "HIGH SCORE %i / %i    GOLD %i / %i\n"
+             "DEEPEST %i / %i    AVERAGE %.1f / %.1f\n"
+             "WIN STREAK %i / %i    MASTERY STREAK %i / %i",
+             allTimeStats.games, recentStats.games, allTimeStats.won, recentStats.won,
+             allTimeStats.winRate, recentStats.winRate,
+             allTimeStats.escaped, recentStats.escaped,
+             allTimeStats.mastered, recentStats.mastered,
+             allTimeStats.highestScore, recentStats.highestScore,
+             allTimeStats.mostGold, recentStats.mostGold,
+             allTimeStats.deepestLevel, recentStats.deepestLevel,
+             allTimeAverageDepth, recentAverageDepth,
+             allTimeStats.longestWinStreak, recentStats.longestWinStreak,
+             allTimeStats.longestMasteryStreak, recentStats.longestMasteryStreak);
+#endif
+
     sprintf(buf,"%-30s%s%16.1f%16.1f","Average Depth", whiteColorEscape, allTimeAverageDepth, recentAverageDepth);
     printString(buf, offset, ++i, &itemMessageColor, &black, &dbuf);
 
@@ -1079,11 +1135,20 @@ static void viewGameStats(void) {
         buttons[0].x = 74;
         buttons[0].y = i;
 
+#ifdef BROGUE_ANDROID
+        mobileUiSetNextButtonListContext("GAME STATS", mobileStats);
+#endif
         if (buttonInputLoop(buttons, 1, 74, 25, 10, 3, NULL) == 0 && confirm("Reset recent stats?",false)) {
             saveResetRun();
         }
     } else {
+#ifdef BROGUE_ANDROID
+        mobileUiBeginTextScreen("GAME STATS", mobileStats);
+#endif
         waitForKeystrokeOrMouseClick();
+#ifdef BROGUE_ANDROID
+        mobileUiEndTextScreen();
+#endif
     }
 
     restoreDisplayBuffer(&rbuf);

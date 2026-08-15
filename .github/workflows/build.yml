@@ -79,6 +79,34 @@ jobs:
         make BrogueCE-macos
         zip -rll BrogueCE-macos-x86_64.zip BrogueCE-macos
 
+  android-debug:
+    runs-on: ubuntu-22.04
+    steps:
+    - name: "Checkout sources"
+      uses: actions/checkout@v4
+
+    - name: "Set up Java"
+      uses: actions/setup-java@v4
+      with:
+        distribution: temurin
+        java-version: '21'
+
+    - name: "Set up Android SDK"
+      uses: android-actions/setup-android@v3
+
+    - name: "Install Android toolchains"
+      run: sdkmanager "platforms;android-36" "build-tools;36.0.0" "cmake;3.22.1" "ndk;28.2.13676358"
+
+    - name: "Build debug APK"
+      working-directory: android
+      run: ./gradlew --no-daemon :app:assembleDebug
+
+    - name: "Upload debug APK"
+      uses: actions/upload-artifact@v4
+      with:
+        name: broguece-android-debug
+        path: android/app/build/outputs/apk/debug/*.apk
+
     - name: "Upload artifact"
       uses: actions/upload-artifact@v4
       with:

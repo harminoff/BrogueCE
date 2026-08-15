@@ -14,3 +14,9 @@ in the root directory of this project.)
 
 If you like them, a commercially-licensed expanded tile set can be found here:
 https://www.oryxdesignlab.com/products/ultimate-roguelike-tileset
+
+# Terms for oryx-gui-font.bmp
+
+The mobile font bitmap is sampled from the font sheet in the BrogueRLTiles
+Oryx-tile build. That sheet renders Monogram by datagoblin, distributed as CC0
+/ public domain: https://datagoblin.itch.io/monogram

@@ -12,6 +12,9 @@ BrogueCE-*
 .vscode
 .gdb_history
 
+# Local Android/Gradle state
+.gradle-user/
+
 *.su
 *.gcda
 *.gcno

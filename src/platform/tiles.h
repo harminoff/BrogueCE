@@ -9,6 +9,7 @@ void updateTile(int row, int column, short charIndex,
     short foreRed, short foreGreen, short foreBlue,
     short backRed, short backGreen, short backBlue);
 void updateScreen(void);
+void resetTiles(void);
 SDL_Surface *captureScreen(void);
 
 #endif

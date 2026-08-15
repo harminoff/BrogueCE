@@ -1,8 +1,13 @@
 #include <math.h>
 #include <stdlib.h>
+#ifndef BROGUE_ANDROID
 #include <SDL_image.h>
+#endif
 #include "platform.h"
 #include "tiles.h"
+#ifdef BROGUE_ANDROID
+#include "mobile-ui.h"
+#endif
 
 #define PI  3.14159265358979323846
 
@@ -73,8 +78,20 @@ static void sdlfatal(char *file, int line) {
 
 /// Prints the fatal error message provided by SDL_image then closes the app.
 static void imgfatal(char *file, int line) {
+#ifdef BROGUE_ANDROID
+    fprintf(stderr, "Fatal image error (%s:%d): %s\n", file, line, SDL_GetError());
+#else
     fprintf(stderr, "Fatal SDL_image error (%s:%d): %s\n", file, line, IMG_GetError());
+#endif
     exit(EXIT_STATUS_FAILURE_PLATFORM_ERROR);
+}
+
+static SDL_Surface *loadImage(const char *filename) {
+#ifdef BROGUE_ANDROID
+    return SDL_LoadBMP(filename);
+#else
+    return IMG_Load(filename);
+#endif
 }
 
 
@@ -445,7 +462,13 @@ static void optimizeTiles() {
 /// Loads the PNG and analyses it.
 void initTiles() {
     char filename[BROGUE_FILENAME_MAX];
-    sprintf(filename, "%s/assets/tiles.png", dataDirectory);
+    sprintf(filename, "%s/assets/%s", dataDirectory,
+#ifdef BROGUE_ANDROID
+        "tiles.bmp"
+#else
+        "tiles.png"
+#endif
+    );
 
     // are we running Brogue from the correct folder to begin with?
     if (!fileExists(filename)) {
@@ -454,7 +477,7 @@ void initTiles() {
     }
 
     // load the large PNG
-    SDL_Surface *image = IMG_Load(filename);
+    SDL_Surface *image = loadImage(filename);
     if (!image) imgfatal(__FILE__, __LINE__);
     TilesPNG = SDL_ConvertSurfaceFormat(image, SDL_PIXELFORMAT_ARGB8888, 0);
     if (!TilesPNG) sdlfatal(__FILE__, __LINE__);
@@ -505,15 +528,20 @@ void initTiles() {
 ///
 /// To ensure compatibility with older OpenGL drivers, texture dimensions are always powers of 2.
 ///
-/// \param outputWidth renderer's output width
-/// \param outputHeight renderer's output height
+/// \param outputWidth target canvas width
+/// \param outputHeight target canvas height
+/// \param tileColumns number of logical columns in the target canvas
+/// \param tileRows number of logical rows in the target canvas
 ///
-static void createTextures(SDL_Renderer *renderer, int outputWidth, int outputHeight) {
+static void createTextures(SDL_Renderer *renderer,
+                           int outputWidth, int outputHeight,
+                           int tileColumns, int tileRows) {
 
     // choose tile size
-    double tileAspectRatio = (double)(outputWidth * ROWS) / (outputHeight * COLS);
-    int newBaseTileWidth = max(1, outputWidth / COLS);
-    int newBaseTileHeight = max(1, outputHeight / ROWS);
+    double tileAspectRatio = (double)(outputWidth * tileRows)
+        / (outputHeight * tileColumns);
+    int newBaseTileWidth = max(1, outputWidth / tileColumns);
+    int newBaseTileHeight = max(1, outputHeight / tileRows);
     if (newBaseTileWidth >= MAX_TILE_SIZE || newBaseTileHeight >= MAX_TILE_SIZE) {
         newBaseTileWidth = max(1, min(TILE_WIDTH, round(TILE_HEIGHT * tileAspectRatio)));
         newBaseTileHeight = max(1, min(TILE_HEIGHT, round(TILE_WIDTH / tileAspectRatio)));
@@ -638,7 +666,48 @@ void updateScreen() {
     if (SDL_GetRendererOutputSize(renderer, &outputWidth, &outputHeight) < 0) sdlfatal(__FILE__, __LINE__);
     if (outputWidth == 0 || outputHeight == 0) return;
 
-    createTextures(renderer, outputWidth, outputHeight);
+#ifdef BROGUE_ANDROID
+    mobileUiUpdateLayout(outputWidth, outputHeight);
+#endif
+
+    int canvasX = 0, canvasY = 0;
+    int canvasWidth = outputWidth, canvasHeight = outputHeight;
+#ifdef BROGUE_ANDROID
+    int sourceX = 0, sourceY = 0, sourceWidth = COLS, sourceHeight = ROWS;
+    boolean drawCanonicalCanvas = !mobileUiButtonListActive()
+        && !mobileUiTextScreenActive() && !mobileUiTextPromptActive();
+#endif
+#ifdef BROGUE_ANDROID
+    const mobileUiLayout *mobileLayout = mobileUiGetLayout();
+    canvasX = mobileLayout->gameArea.x;
+    canvasY = mobileLayout->gameArea.y;
+    canvasWidth = mobileLayout->gameArea.w;
+    canvasHeight = mobileLayout->gameArea.h;
+    if (rogue.gameInProgress && drawCanonicalCanvas) {
+        /* Gameplay shows only the dungeon window; on portrait phones the
+           mobile layout crops around the player so cells are readable. */
+        const SDL_Rect *mapWindow = mobileUiGetMapWindow();
+        sourceX = mapWindow->x;
+        sourceY = mapWindow->y;
+        sourceWidth = mapWindow->w;
+        sourceHeight = mapWindow->h;
+    }
+#endif
+
+#ifdef BROGUE_ANDROID
+    /* The Android viewport may show a cropped map window rather than the
+       canonical 100x34 desktop canvas. Build the atlas at the same logical
+       cell dimensions that will be used for this frame; otherwise a portrait
+       phone would stretch desktop-aspect textures into the map and squash
+       glyphs such as the player. */
+    createTextures(renderer,
+                   canvasWidth > 0 ? canvasWidth : outputWidth,
+                   canvasHeight > 0 ? canvasHeight : outputHeight,
+                   sourceWidth > 0 ? sourceWidth : COLS,
+                   sourceHeight > 0 ? sourceHeight : ROWS);
+#else
+    createTextures(renderer, outputWidth, outputHeight, COLS, ROWS);
+#endif
 
     if (!softwareRendering) {
         // black out the frame (double-buffering invalidated it)
@@ -655,12 +724,78 @@ void updateScreen() {
 
     for (int step = -1; step < numTextures; step++) {
 
-        for (int x = 0; x < COLS; x++) {
-            int tileWidth = ((x+1) * outputWidth / COLS) - (x * outputWidth / COLS);
+#ifdef BROGUE_ANDROID
+        if (!drawCanonicalCanvas) continue;
+#endif
+
+        for (int x =
+#ifdef BROGUE_ANDROID
+                 sourceX
+#else
+                 0
+#endif
+                 ; x <
+#ifdef BROGUE_ANDROID
+                 sourceX + sourceWidth
+#else
+                 COLS
+#endif
+                 ; x++) {
+            int relativeX = x -
+#ifdef BROGUE_ANDROID
+                sourceX
+#else
+                0
+#endif
+                ;
+            int tileWidth = ((relativeX + 1) * canvasWidth /
+#ifdef BROGUE_ANDROID
+                             sourceWidth
+#else
+                             COLS
+#endif
+                             ) - (relativeX * canvasWidth /
+#ifdef BROGUE_ANDROID
+                                 sourceWidth
+#else
+                                 COLS
+#endif
+                                 );
             if (tileWidth == 0) continue;
 
-            for (int y = 0; y < ROWS; y++) {
-                int tileHeight = ((y+1) * outputHeight / ROWS) - (y * outputHeight / ROWS);
+            for (int y =
+#ifdef BROGUE_ANDROID
+                     sourceY
+#else
+                     0
+#endif
+                     ; y <
+#ifdef BROGUE_ANDROID
+                     sourceY + sourceHeight
+#else
+                     ROWS
+#endif
+                     ; y++) {
+                int relativeY = y -
+#ifdef BROGUE_ANDROID
+                    sourceY
+#else
+                    0
+#endif
+                    ;
+                int tileHeight = ((relativeY + 1) * canvasHeight /
+#ifdef BROGUE_ANDROID
+                                  sourceHeight
+#else
+                                  ROWS
+#endif
+                                  ) - (relativeY * canvasHeight /
+#ifdef BROGUE_ANDROID
+                                      sourceHeight
+#else
+                                      ROWS
+#endif
+                                      );
                 if (tileHeight == 0) continue;
 
                 ScreenTile *tile = &screenTiles[y][x];
@@ -676,8 +811,20 @@ void updateScreen() {
                     SDL_Rect dest;
                     dest.w = tileWidth;
                     dest.h = tileHeight;
-                    dest.x = x * outputWidth / COLS;
-                    dest.y = y * outputHeight / ROWS;
+                    dest.x = canvasX + relativeX * canvasWidth /
+#ifdef BROGUE_ANDROID
+                             sourceWidth
+#else
+                             COLS
+#endif
+                             ;
+                    dest.y = canvasY + relativeY * canvasHeight /
+#ifdef BROGUE_ANDROID
+                             sourceHeight
+#else
+                             ROWS
+#endif
+                             ;
 
                     // paint the background
                     if (SDL_SetRenderDrawColor(renderer,
@@ -709,8 +856,20 @@ void updateScreen() {
                     SDL_Rect dest;
                     dest.w = tileWidth;
                     dest.h = tileHeight;
-                    dest.x = x * outputWidth / COLS;
-                    dest.y = y * outputHeight / ROWS;
+                    dest.x = canvasX + relativeX * canvasWidth /
+#ifdef BROGUE_ANDROID
+                             sourceWidth
+#else
+                             COLS
+#endif
+                             ;
+                    dest.y = canvasY + relativeY * canvasHeight /
+#ifdef BROGUE_ANDROID
+                             sourceHeight
+#else
+                             ROWS
+#endif
+                             ;
 
                     // blend the foreground
                     if (SDL_SetTextureColorMod(Textures[step],
@@ -723,6 +882,12 @@ void updateScreen() {
         }
     }
 
+#ifdef BROGUE_ANDROID
+    /* Android owns the presentation shell. It consumes canonical tile state
+       for the dungeon and renders mobile title, status, actions, and modal
+       lists without changing simulation, replay, or save semantics. */
+    mobileUiDraw(renderer);
+#endif
     SDL_RenderPresent(renderer);
 
     // the screen is now up to date
@@ -734,6 +899,24 @@ void updateScreen() {
 }
 
 
+/* Android can discard the renderer when the activity is backgrounded.  Drop
+   renderer-owned resources so the next frame rebuilds them against the new
+   EGL context; the canonical screenTiles buffer remains intact. */
+void resetTiles(void) {
+    SDL_Renderer *renderer = Win ? SDL_GetRenderer(Win) : NULL;
+#ifdef BROGUE_ANDROID
+    mobileUiReleaseRendererResources();
+#endif
+    if (renderer) SDL_DestroyRenderer(renderer);
+    for (int i = 0; i < 4; i++) {
+        Textures[i] = NULL;
+    }
+    numTextures = 0;
+    baseTileWidth = -1;
+    baseTileHeight = -1;
+}
+
+
 /*
 Creates or resizes the game window with the currently loaded font.
 */
@@ -741,6 +924,16 @@ void resizeWindow(int width, int height) {
 
     SDL_DisplayMode mode;
     if (SDL_GetCurrentDisplayMode(0, &mode) < 0) sdlfatal(__FILE__, __LINE__);
+
+#ifdef BROGUE_ANDROID
+    /* Android owns the activity surface; a desktop-sized resizable window
+       leaves the SDL surface letterboxed on portrait devices.  Always bind
+       the renderer to the full display and let SDL report the current
+       orientation-specific size. */
+    fullScreen = true;
+    width = mode.w;
+    height = mode.h;
+#endif
 
     // By default the window will have an aspect ratio of 16:10
     // and either 80% of monitor width or 80% of monitor height, whichever is smaller
@@ -759,8 +952,14 @@ void resizeWindow(int width, int height) {
 
         // set its icon
         char filename[BROGUE_FILENAME_MAX];
-        sprintf(filename, "%s/assets/icon.png", dataDirectory);
-        SDL_Surface *icon = IMG_Load(filename);
+        sprintf(filename, "%s/assets/%s", dataDirectory,
+#ifdef BROGUE_ANDROID
+            "icon.bmp"
+#else
+            "icon.png"
+#endif
+        );
+        SDL_Surface *icon = loadImage(filename);
         if (!icon) imgfatal(__FILE__, __LINE__);
         SDL_SetWindowIcon(Win, icon);
         SDL_FreeSurface(icon);

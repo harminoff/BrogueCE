@@ -349,6 +349,12 @@ int main(int argc, char *argv[])
     // call, whether true or false
     graphicsMode = setGraphicsMode(initialGraphics);
 
+#ifdef BROGUE_ANDROID
+    /* Android copies packaged assets and selects the app-private user folder
+       before the keymap is loaded.  This keeps every subsequent save,
+       recording, and screenshot path on the existing Brogue code path. */
+    sdlPrepareForStart();
+#endif
     loadKeymap();
     currentConsole.gameLoop();
 

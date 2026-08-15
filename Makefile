@@ -38,7 +38,7 @@ endif
 endif
 
 ifeq ($(GRAPHICS),YES)
-sources += $(addprefix src/platform/,sdl2-platform.c tiles.c)
+sources += $(addprefix src/platform/,sdl2-platform.c tiles.c mobile-ui.c)
 cflags += $(shell $(SDL_CONFIG) --cflags)
 cppflags += -DBROGUE_SDL
 libs += $(shell $(SDL_CONFIG) --libs) -lSDL2_image

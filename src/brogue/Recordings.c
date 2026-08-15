@@ -26,6 +26,9 @@
 #include "Rogue.h"
 #include "GlobalsBase.h"
 #include "Globals.h"
+#ifdef BROGUE_ANDROID
+#include "../platform/mobile-ui.h"
+#endif
 
 #define RECORDING_HEADER_LENGTH     36  // bytes at the start of the recording file to store global data
 
@@ -317,11 +320,19 @@ static void playbackPanic() {
         message("Playback is out of sync.", 0);
 
         const SavedDisplayBuffer rbuf = saveDisplayBuffer();
+#ifdef BROGUE_ANDROID
+        rogue.playbackMode = false;
+        mobileUiBeginTextScreen("PLAYBACK ERROR", OOS_APOLOGY);
+        waitForAcknowledgment();
+        mobileUiEndTextScreen();
+        rogue.playbackMode = true;
+#else
         printTextBox(OOS_APOLOGY, 0, 0, 0, &white, &black, NULL, 0);
 
         rogue.playbackMode = false;
         displayMoreSign();
         rogue.playbackMode = true;
+#endif
 
         restoreDisplayBuffer(&rbuf);
 
@@ -440,11 +451,19 @@ void displayAnnotation() {
             refreshSideBar(-1, -1, false);
 
             const SavedDisplayBuffer rbuf = saveDisplayBuffer();
+#ifdef BROGUE_ANDROID
+            rogue.playbackMode = false;
+            mobileUiBeginTextScreen("ANNOTATION", rogue.nextAnnotation);
+            waitForAcknowledgment();
+            mobileUiEndTextScreen();
+            rogue.playbackMode = true;
+#else
             printTextBox(rogue.nextAnnotation, player.loc.x, 0, 0, &black, &white, NULL, 0);
 
             rogue.playbackMode = false;
             displayMoreSign();
             rogue.playbackMode = true;
+#endif
 
             restoreDisplayBuffer(&rbuf);
         }
@@ -609,6 +628,26 @@ static boolean unpause() {
 #define PLAYBACK_HELP_LINE_COUNT    20
 
 static void printPlaybackHelpScreen() {
+#ifdef BROGUE_ANDROID
+    const char *mobileHelp =
+        "PLAYBACK CONTROLS\n\n"
+        "Move tab:\n"
+        "Prev / Next  previous or next level\n"
+        "Faster / Slower  change playback speed\n"
+        "Prev turn / Next turn  seek one turn\n"
+        "Pause / Play  stop or resume playback\n"
+        "Inv  inspect the recording inventory\n"
+        "Help  show this guide\n\n"
+        "When paused, use Explore to inspect the map and select a tile.\n"
+        "Android Back exits the current playback interaction.";
+    boolean wasPlayback = rogue.playbackMode;
+    rogue.playbackMode = false;
+    mobileUiBeginTextScreen("PLAYBACK HELP", mobileHelp);
+    waitForAcknowledgment();
+    mobileUiEndTextScreen();
+    rogue.playbackMode = wasPlayback;
+    return;
+#else
     short i, j;
     screenDisplayBuffer dbuf;
     char helpText[PLAYBACK_HELP_LINE_COUNT][80] = {
@@ -662,6 +701,7 @@ static void printPlaybackHelpScreen() {
     waitForAcknowledgment();
     rogue.playbackMode = true;
     restoreDisplayBuffer(&rbuf);
+#endif
 }
 
 static void resetPlayback() {
@@ -740,6 +780,9 @@ static void seek(unsigned long seekTarget, enum recordingSeekModes seekMode) {
         rectangularShading((COLS - 20) / 2, ROWS / 2, 20, 1, &black, INTERFACE_OPACITY, &dbuf);
         overlayDisplayBuffer(&dbuf);
         commitDraws();
+#ifdef BROGUE_ANDROID
+        mobileUiBeginPlaybackProgress(0, targetTurnNumber - startTurnNumber);
+#endif
     }
     rogue.playbackFastForward = true;
 
@@ -751,11 +794,18 @@ static void seek(unsigned long seekTarget, enum recordingSeekModes seekMode) {
                              targetTurnNumber - startTurnNumber, &darkPurple, false);
             while (pauseBrogue(0, PAUSE_BEHAVIOR_DEFAULT)) { // pauseBrogue(0) is necessary to flush the display to the window in SDL
                 if (rogue.gameHasEnded) {
+#ifdef BROGUE_ANDROID
+                    mobileUiEndPlaybackProgress();
+#endif
                     return;
                 }
                 rogue.creaturesWillFlashThisTurn = false; // prevent monster flashes from showing up on screen
                 nextBrogueEvent(&theEvent, true, false, true); // eat the input if it isn't clicking x
             }
+#ifdef BROGUE_ANDROID
+            mobileUiUpdatePlaybackProgress(rogue.playerTurnNumber - startTurnNumber,
+                                            targetTurnNumber - startTurnNumber);
+#endif
             rogue.playbackFastForward = true;
         }
 
@@ -774,6 +824,9 @@ static void seek(unsigned long seekTarget, enum recordingSeekModes seekMode) {
 
     rogue.playbackPaused = pauseState;
     rogue.playbackFastForward = false;
+#ifdef BROGUE_ANDROID
+    mobileUiEndPlaybackProgress();
+#endif
     confirmMessages();
     updateMessageDisplay();
     refreshSideBar(-1, -1, false);
@@ -1333,6 +1386,9 @@ boolean loadSavedGame() {
         rogue.playbackFastForward = false;
         overlayDisplayBuffer(&dbuf);
         rogue.playbackFastForward = true;
+#ifdef BROGUE_ANDROID
+        mobileUiBeginPlaybackProgress(0, lengthOfPlaybackFile);
+#endif
 
         while (recordingLocation < lengthOfPlaybackFile
                && rogue.playerTurnNumber < rogue.howManyTurns
@@ -1352,11 +1408,17 @@ boolean loadSavedGame() {
                     rogue.creaturesWillFlashThisTurn = false; // prevent monster flashes from showing up on screen
                     nextBrogueEvent(&theEvent, true, false, true);
                     if (rogue.gameHasEnded || theEvent.eventType == KEYSTROKE && theEvent.param1 == ESCAPE_KEY) {
+#ifdef BROGUE_ANDROID
+                        mobileUiEndPlaybackProgress();
+#endif
                         return false;
                     }
                 }
                 rogue.playbackFastForward = true;
                 previousRecordingLocation = recordingLocation;
+#ifdef BROGUE_ANDROID
+                mobileUiUpdatePlaybackProgress(recordingLocation, lengthOfPlaybackFile);
+#endif
             }
         }
     }
@@ -1365,6 +1427,9 @@ boolean loadSavedGame() {
         switchToPlaying();
         recordChar(SAVED_GAME_LOADED);
     }
+#ifdef BROGUE_ANDROID
+    mobileUiEndPlaybackProgress();
+#endif
     return true;
 }
 

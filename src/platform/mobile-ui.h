@@ -1,0 +1,79 @@
+#ifndef BROGUE_MOBILE_UI_H
+#define BROGUE_MOBILE_UI_H
+
+#include "Rogue.h"
+
+#ifdef BROGUE_ANDROID
+#include <SDL.h>
+
+#define MOBILE_CATEGORY_COUNT 6
+#define MOBILE_STATUS_KEY 0x1F
+#define MOBILE_ZOOM_KEY 0x1E
+#define MOBILE_SWAP_KEY 0x1D
+
+/*
+ * The mobile UI is deliberately a platform adapter.  It never calls into the
+ * game directly; a touch is translated into the same rogueEvent values used
+ * by a keyboard or mouse on desktop.  Keeping this contract here makes the
+ * controls safe to use while a modal menu, inventory screen, or text prompt
+ * owns the normal Brogue input loop.
+ */
+typedef struct mobileUiLayout {
+    SDL_Rect safeArea;
+    SDL_Rect gameArea;
+    SDL_Rect mapWindow;
+    SDL_Rect controlArea;
+    SDL_Rect modalTitle;
+    SDL_Rect modalBody;
+    SDL_Rect modalFooter;
+    SDL_Rect category[MOBILE_CATEGORY_COUNT];
+    SDL_Rect pad[9];
+    SDL_Rect listRows[8];
+    SDL_Rect listPrevious;
+    SDL_Rect listCancel;
+    SDL_Rect listNext;
+    short listRowCount;
+    boolean portrait;
+} mobileUiLayout;
+
+void mobileUiSetInsets(int left, int top, int right, int bottom);
+void mobileUiUpdateLayout(int width, int height);
+const mobileUiLayout *mobileUiGetLayout(void);
+const SDL_Rect *mobileUiGetMapWindow(void);
+void mobileUiBeginButtonList(brogueButton *buttons, short buttonCount);
+void mobileUiEndButtonList(void);
+boolean mobileUiButtonListActive(void);
+void mobileUiSetNextButtonListContext(const char *title, const char *body);
+void mobileUiSetButtonListContext(const char *title, const char *body);
+void mobileUiBeginTextScreen(const char *title, const char *body);
+void mobileUiEndTextScreen(void);
+boolean mobileUiTextScreenActive(void);
+void mobileUiBeginTextPrompt(const char *title, const char *prompt, const char *input,
+                             boolean numeric);
+void mobileUiUpdateTextPrompt(const char *input);
+void mobileUiEndTextPrompt(void);
+boolean mobileUiTextPromptActive(void);
+boolean mobileUiNumericPromptActive(void);
+void mobileUiBeginAcknowledgment(void);
+void mobileUiEndAcknowledgment(void);
+boolean mobileUiAcknowledgmentActive(void);
+void mobileUiBeginInspection(void);
+void mobileUiEndInspection(void);
+void mobileUiSetInspectionText(const char *text);
+void mobileUiBeginPlaybackProgress(unsigned long current, unsigned long total);
+void mobileUiUpdatePlaybackProgress(unsigned long current, unsigned long total);
+void mobileUiEndPlaybackProgress(void);
+void mobileUiBeginTargeting(const char *action);
+void mobileUiEndTargeting(void);
+boolean mobileUiTargetingActive(void);
+boolean mobileUiHandleTouchDown(float normalizedX, float normalizedY, rogueEvent *event);
+boolean mobileUiHandleTouchUp(float normalizedX, float normalizedY, rogueEvent *event);
+boolean mobileUiPollRepeat(rogueEvent *event);
+boolean mobileUiHandleBack(rogueEvent *event);
+void mobileUiCancelTouches(void);
+void mobileUiReleaseRendererResources(void);
+void mobileUiDraw(SDL_Renderer *renderer);
+
+#endif /* BROGUE_ANDROID */
+
+#endif /* BROGUE_MOBILE_UI_H */

@@ -24,6 +24,9 @@
 #include "Rogue.h"
 #include "GlobalsBase.h"
 #include "Globals.h"
+#ifdef BROGUE_ANDROID
+#include "mobile-ui.h"
+#endif
 
 void playerRuns(short direction) {
     boolean cardinalPassability[4];
@@ -401,6 +404,12 @@ void describeLocation(char *buf, short x, short y) {
 void printLocationDescription(short x, short y) {
     char buf[DCOLS*3];
     describeLocation(buf, x, y);
+#ifdef BROGUE_ANDROID
+    /* The desktop renderer writes flavor text into a terminal row that is
+       outside the cropped mobile map. Preserve that canonical description
+       and let the Android shell present it beside its cursor controls. */
+    mobileUiSetInspectionText(buf);
+#endif
     flavorMessage(buf);
 }
 

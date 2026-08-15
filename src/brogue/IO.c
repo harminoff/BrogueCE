@@ -27,6 +27,11 @@
 #include "Rogue.h"
 #include "GlobalsBase.h"
 #include "Globals.h"
+#ifdef BROGUE_ANDROID
+#include "../platform/mobile-ui.h"
+static void appendMobileText(char *destination, size_t destinationSize,
+                             const char *text);
+#endif
 
 #define D_DISABLE_BACKGROUND_COLORS     (WIZARD_MODE && 0)
 
@@ -275,6 +280,7 @@ static short actionMenu(short x, boolean playingBack) {
             buttons[buttonCount].hotkey[0] = RETHROW_KEY;
             buttonCount++;
 
+#ifndef BROGUE_ANDROID
             if (rogue.mode != GAME_MODE_EASY) {
                 if (KEYBOARD_LABELS) {
                     sprintf(buttons[buttonCount].text, "  %s&: %sEasy mode  ",              yellowColorEscape, whiteColorEscape);
@@ -284,6 +290,7 @@ static short actionMenu(short x, boolean playingBack) {
                 buttons[buttonCount].hotkey[0] = EASY_MODE_KEY;
                 buttonCount++;
             }
+#endif
 
             sprintf(buttons[buttonCount].text, "    %s---", darkGrayColorEscape);
             buttons[buttonCount].flags &= ~B_ENABLED;
@@ -335,6 +342,21 @@ static short actionMenu(short x, boolean playingBack) {
             strcpy(buttons[buttonCount].text, "  Discovered items  ");
         }
         buttons[buttonCount].hotkey[0] = DISCOVERIES_KEY;
+#ifdef BROGUE_ANDROID
+        /* Wizard mode remains a supported game mode on Android. Keep its
+           item/monster conjurer available there, but never expose this
+           desktop-only command during ordinary touch play. */
+        buttonCount++;
+        if (WIZARD_MODE) {
+            if (KEYBOARD_LABELS) {
+                sprintf(buttons[buttonCount].text, "  %sC: %sCreate item or monster  ", yellowColorEscape, whiteColorEscape);
+            } else {
+                strcpy(buttons[buttonCount].text, "  Create item or monster  ");
+            }
+            buttons[buttonCount].hotkey[0] = CREATE_ITEM_MONSTER_KEY;
+            buttonCount++;
+        }
+#else
         DEBUG {
             buttonCount++;
             if (KEYBOARD_LABELS) {
@@ -344,6 +366,8 @@ static short actionMenu(short x, boolean playingBack) {
             }
             buttons[buttonCount].hotkey[0] = CREATE_ITEM_MONSTER_KEY;
         }
+#endif
+#ifndef BROGUE_ANDROID
         buttonCount++;
         if (KEYBOARD_LABELS) {
             sprintf(buttons[buttonCount].text, "  %s~: %sView dungeon seed  ",  yellowColorEscape, whiteColorEscape);
@@ -352,6 +376,7 @@ static short actionMenu(short x, boolean playingBack) {
         }
         buttons[buttonCount].hotkey[0] = SEED_KEY;
         buttonCount++;
+#endif
         if (KEYBOARD_LABELS) { // No help button if we're not in keyboard mode.
             sprintf(buttons[buttonCount].text, "  %s?: %sHelp  ", yellowColorEscape, whiteColorEscape);
             buttons[buttonCount].hotkey[0] = BROGUE_HELP_KEY;
@@ -419,6 +444,9 @@ static short actionMenu(short x, boolean playingBack) {
         clearDisplayBuffer(&dbuf);
         rectangularShading(x - 1, y, longestName + 2, buttonCount, &black, INTERFACE_OPACITY / 2, &dbuf);
         overlayDisplayBuffer(&dbuf);
+#ifdef BROGUE_ANDROID
+        mobileUiSetNextButtonListContext("ACTIONS", "Choose a command. Unavailable desktop-only commands are omitted.");
+#endif
         buttonChosen = buttonInputLoop(buttons, buttonCount, x - 1, y, longestName + 2, buttonCount, NULL);
         restoreDisplayBuffer(&rbuf);
         if (buttonChosen == -1) {
@@ -2434,12 +2462,18 @@ void executeMouseClick(rogueEvent *theEvent) {
 
     if (theEvent->eventType == RIGHT_MOUSE_UP) {
         displayInventory(ALL_ITEMS, 0, 0, true, true);
-    } else if (isPosInMap(windowToMap(mouse))) {
+        } else if (isPosInMap(windowToMap(mouse))) {
         if (autoConfirm) {
             travel(windowToMap(mouse), autoConfirm);
         } else {
             rogue.cursorLoc = windowToMap(mouse);
+#ifdef BROGUE_ANDROID
+            mobileUiBeginInspection();
+#endif
             mainInputLoop();
+#ifdef BROGUE_ANDROID
+            mobileUiEndInspection();
+#endif
         }
 
     } else if (windowToMapX(mouse.window_x) >= 0 && windowToMapX(mouse.window_x) < DCOLS && mouse.window_y >= 0 && mouse.window_y < MESSAGE_LINES) {
@@ -2455,6 +2489,30 @@ void executeKeystroke(signed long keystroke, boolean controlKey, boolean shiftKe
     stripShiftFromMovementKeystroke(&keystroke);
 
     switch (keystroke) {
+#ifdef BROGUE_ANDROID
+        case MOBILE_STATUS_KEY: {
+            char mobileStatus[TEXT_MAX_LENGTH * 4] = "";
+            char mobileStatusLine[COLS * 3];
+            appendMobileText(mobileStatus, sizeof(mobileStatus), "CURRENT STATUS\n\n");
+            snprintf(mobileStatusLine, sizeof(mobileStatusLine),
+                     "HP %i/%i    ARMOR %i\nDEPTH %i    GOLD %li\nSTRENGTH %i    STEALTH %i\n",
+                     player.currentHP, player.info.maxHP, displayedArmorValue(),
+                     rogue.depthLevel, rogue.gold, rogue.strength,
+                     rogue.stealthRange);
+            appendMobileText(mobileStatus, sizeof(mobileStatus), mobileStatusLine);
+            for (short status = 0; status < NUMBER_OF_STATUS_EFFECTS; status++) {
+                if (player.status[status] > 0 && statusEffectCatalog[status].name[0]) {
+                    snprintf(mobileStatusLine, sizeof(mobileStatusLine), "%s: %i\n",
+                             statusEffectCatalog[status].name, player.status[status]);
+                    appendMobileText(mobileStatus, sizeof(mobileStatus), mobileStatusLine);
+                }
+            }
+            mobileUiBeginTextScreen("STATUS", mobileStatus);
+            waitForAcknowledgment();
+            mobileUiEndTextScreen();
+            break;
+        }
+#endif
         case UP_KEY:
         case UP_ARROW:
         case NUMPAD_8:
@@ -2766,6 +2824,15 @@ boolean getInputTextString(char *inputText,
         strcpy(inputText, defaultEntry);
     }
     charNum = strLenWithoutEscapes(inputText);
+#ifdef BROGUE_ANDROID
+    const char *mobilePromptTitle = textEntryType == TEXT_INPUT_FILENAME ? "ENTER FILE NAME"
+        : (textEntryType == TEXT_INPUT_NUMBERS
+           ? ((strstr(prompt, "seed") || strstr(prompt, "Seed")) ? "ENTER SEED" : "SELECT QUANTITY")
+           : "ENTER TEXT");
+    mobileUiBeginTextPrompt(mobilePromptTitle,
+                            prompt, inputText,
+                            textEntryType == TEXT_INPUT_NUMBERS);
+#endif
     for (i = charNum; i < maxLength; i++) {
         inputText[i] = ' ';
     }
@@ -2822,8 +2889,18 @@ boolean getInputTextString(char *inputText,
             }
         }
 #endif
+#ifdef BROGUE_ANDROID
+        char mobileEntry[TEXT_MAX_LENGTH];
+        short mobileLength = min(charNum, (short)(TEXT_MAX_LENGTH - 1));
+        memcpy(mobileEntry, inputText, mobileLength);
+        mobileEntry[mobileLength] = '\0';
+        mobileUiUpdateTextPrompt(mobileEntry);
+#endif
     } while (keystroke != RETURN_KEY && keystroke != ESCAPE_KEY);
 
+#ifdef BROGUE_ANDROID
+    mobileUiEndTextPrompt();
+#endif
     if (useDialogBox) {
         restoreDisplayBuffer(&rbuf);
     }
@@ -2914,13 +2991,23 @@ void waitForAcknowledgment() {
         return;
     }
 
+#ifdef BROGUE_ANDROID
+    mobileUiBeginAcknowledgment();
+#endif
     do {
         nextBrogueEvent(&theEvent, false, false, false);
         if (theEvent.eventType == KEYSTROKE && theEvent.param1 != ACKNOWLEDGE_KEY && theEvent.param1 != ESCAPE_KEY) {
+#ifdef BROGUE_ANDROID
+            flashTemporaryAlert(" -- Tap Continue to proceed -- ", 500);
+#else
             flashTemporaryAlert(" -- Press space or click to continue -- ", 500);
+#endif
         }
     } while (!(theEvent.eventType == KEYSTROKE && (theEvent.param1 == ACKNOWLEDGE_KEY || theEvent.param1 == ESCAPE_KEY)
-               || theEvent.eventType == MOUSE_UP));
+                || theEvent.eventType == MOUSE_UP));
+#ifdef BROGUE_ANDROID
+    mobileUiEndAcknowledgment();
+#endif
 }
 
 void waitForKeystrokeOrMouseClick() {
@@ -3358,6 +3445,60 @@ void displayMessageArchive() {
     char messageBuffer[MESSAGE_ARCHIVE_LINES][COLS*2];
 
     formatRecentMessages(messageBuffer, MESSAGE_ARCHIVE_LINES, &length, 0);
+
+#ifdef BROGUE_ANDROID
+    /* The desktop archive is an animated overlay navigated with mouse/arrow
+     * events. Android preserves Brogue's real folded message groups and lets
+     * the mobile text surface wrap them for its own width. A blank line marks
+     * each group so the renderer can add a restrained visual divider. */
+    static char mobileArchive[TEXT_MAX_LENGTH * 4];
+    short groupOffsets[MESSAGE_ARCHIVE_ENTRIES];
+    short groupCount = 0;
+    short archiveOffset = 0;
+    char folded[COLS * 20];
+
+    while (archiveOffset < MESSAGE_ARCHIVE_ENTRIES
+           && groupCount < MESSAGE_ARCHIVE_ENTRIES) {
+        short foldedCount = foldMessages(folded, archiveOffset, NULL);
+        if (foldedCount <= 0) break;
+        groupOffsets[groupCount++] = archiveOffset;
+        archiveOffset += foldedCount;
+    }
+
+    /* groupOffsets is newest-first. Select as many complete groups as fit,
+     * beginning with the newest, then emit that selection chronologically. */
+    size_t required = 0;
+    short includedGroups = 0;
+    for (short i = 0; i < groupCount; i++) {
+        foldMessages(folded, groupOffsets[i], NULL);
+        capitalizeAndPunctuateSentences(folded, COLS * 20);
+        size_t groupLength = strlen(folded);
+        size_t separatorLength = includedGroups > 0 ? 2 : 0;
+        if (required + separatorLength + groupLength >= sizeof(mobileArchive)) break;
+        required += separatorLength + groupLength;
+        includedGroups++;
+    }
+
+    mobileArchive[0] = '\0';
+    for (short i = includedGroups - 1; i >= 0; i--) {
+        foldMessages(folded, groupOffsets[i], NULL);
+        capitalizeAndPunctuateSentences(folded, COLS * 20);
+        appendMobileText(mobileArchive, sizeof(mobileArchive), folded);
+        if (i > 0) appendMobileText(mobileArchive, sizeof(mobileArchive), "\n\n");
+    }
+    if (!mobileArchive[0]) {
+        appendMobileText(mobileArchive, sizeof(mobileArchive),
+                         "No messages have been recorded yet.");
+    }
+
+    mobileUiBeginTextScreen("MESSAGES", mobileArchive);
+    waitForAcknowledgment();
+    mobileUiEndTextScreen();
+    updateFlavorText();
+    confirmMessages();
+    updateMessageDisplay();
+    return;
+#endif
 
     if (length <= MESSAGE_LINES) {
         return;
@@ -4063,7 +4204,58 @@ char nextKeyPress(boolean textInput) {
 
 #define BROGUE_HELP_LINE_COUNT  33
 
+#ifdef BROGUE_ANDROID
+static void appendMobileText(char *destination, size_t destinationSize, const char *text) {
+    size_t used = strlen(destination);
+    if (used >= destinationSize - 1) return;
+    snprintf(destination + used, destinationSize - used, "%s", text ? text : "");
+}
+
+static void appendMobileDiscoveryCategory(char *destination, size_t destinationSize,
+                                          const char *heading, short category, short count) {
+    char line[COLS * 3];
+    itemTable *table = tableForItemCategory(category);
+    int totalFrequency = 0;
+    snprintf(line, sizeof(line), "%s\n", heading);
+    appendMobileText(destination, destinationSize, line);
+    for (short i = 0; i < count; i++) {
+        if (!table[i].identified) totalFrequency += table[i].frequency;
+    }
+    for (short i = 0; i < count; i++) {
+        if (table[i].identified) {
+            snprintf(line, sizeof(line), "+ %s\n", table[i].name);
+        } else if (table[i].frequency > 0 && totalFrequency > 0) {
+            snprintf(line, sizeof(line), "? %s (%i%%)\n", table[i].name,
+                     table[i].frequency * 100 / totalFrequency);
+        } else {
+            snprintf(line, sizeof(line), "? %s\n", table[i].name);
+        }
+        appendMobileText(destination, destinationSize, line);
+    }
+    appendMobileText(destination, destinationSize, "\n");
+}
+#endif
+
 void printHelpScreen() {
+#ifdef BROGUE_ANDROID
+    static const char mobileHelp[] =
+        "MOVEMENT\n"
+        "Use the nine direction pad. WAIT spends one turn. The dungeon view is display-only and does not move the player when tapped.\n\n"
+        "EXPLORE\n"
+        "INSPECT enters cursor mode; use the direction pad, SELECT, or BACK. SEARCH checks nearby secrets. REST waits until interrupted. UP and DOWN use stairs, and AUTO explores automatically.\n\n"
+        "ITEMS\n"
+        "Open INVENTORY or choose APPLY, EQUIP, REMOVE, THROW, DROP, RETHROW, CALL, or SWAP. Item lists and questions use full-screen touch cards.\n\n"
+        "INFO AND DISPLAY\n"
+        "Read messages, discoveries, feats, and help in mobile text windows. Switch between tiles, hybrid, and text from the Display controls.\n\n"
+        "SYSTEM\n"
+        "RELABEL changes an item letter. SAVE exits safely. QUIT abandons the run after confirmation. Android Back cancels the current menu or prompt.";
+    mobileUiBeginTextScreen("HELP", mobileHelp);
+    waitForAcknowledgment();
+    mobileUiEndTextScreen();
+    updateFlavorText();
+    updateMessageDisplay();
+    return;
+#endif
     short i, j;
     char helpText[BROGUE_HELP_LINE_COUNT][DCOLS*3] = {
         "",
@@ -4186,6 +4378,23 @@ static void printDiscoveries(short category, short count, unsigned short itemCha
 
 /// @brief Display the feats screen. Lists all feats and their achievement status.
 void displayFeatsScreen() {
+#ifdef BROGUE_ANDROID
+    char mobileText[TEXT_MAX_LENGTH * 4] = "";
+    char mobileLine[COLS * 3];
+    appendMobileText(mobileText, sizeof(mobileText),
+                     "+ achieved   - failed   ? still available\n\n");
+    for (int i = 0; i < gameConst->numberFeats; i++) {
+        char status = rogue.featRecord[i] == featTable[i].initialValue ? '?'
+            : (rogue.featRecord[i] ? '+' : '-');
+        snprintf(mobileLine, sizeof(mobileLine), "%c %s\n%s\n\n", status,
+                 featTable[i].name, featTable[i].description);
+        appendMobileText(mobileText, sizeof(mobileText), mobileLine);
+    }
+    mobileUiBeginTextScreen("FEATS", mobileText);
+    waitForKeystrokeOrMouseClick();
+    mobileUiEndTextScreen();
+    return;
+#endif
     char availableColorEscape[5] = "", achievedColorEscape[5] = "", failedColorEscape[5] = "";
     encodeMessageColor(availableColorEscape, 0, &white);
     encodeMessageColor(achievedColorEscape, 0, &advancementMessageColor);
@@ -4238,6 +4447,23 @@ void displayFeatsScreen() {
 }
 
 void printDiscoveriesScreen() {
+#ifdef BROGUE_ANDROID
+    char mobileText[TEXT_MAX_LENGTH * 4] = "";
+    appendMobileDiscoveryCategory(mobileText, sizeof(mobileText), "SCROLLS",
+                                  SCROLL, gameConst->numberScrollKinds);
+    appendMobileDiscoveryCategory(mobileText, sizeof(mobileText), "RINGS",
+                                  RING, NUMBER_RING_KINDS);
+    appendMobileDiscoveryCategory(mobileText, sizeof(mobileText), "POTIONS",
+                                  POTION, gameConst->numberPotionKinds);
+    appendMobileDiscoveryCategory(mobileText, sizeof(mobileText), "STAFFS",
+                                  STAFF, NUMBER_STAFF_KINDS);
+    appendMobileDiscoveryCategory(mobileText, sizeof(mobileText), "WANDS",
+                                  WAND, gameConst->numberWandKinds);
+    mobileUiBeginTextScreen("DISCOVERED ITEMS", mobileText);
+    waitForKeystrokeOrMouseClick();
+    mobileUiEndTextScreen();
+    return;
+#endif
     short i, j, y;
     const SavedDisplayBuffer rbuf = saveDisplayBuffer();
 
@@ -4294,6 +4520,24 @@ void printHighScores(boolean hiliteMostRecent) {
             maxLength = strLenWithoutEscapes(list[i].description);
         }
     }
+
+#ifdef BROGUE_ANDROID
+    char mobileScores[TEXT_MAX_LENGTH * 4] = "";
+    char mobileScoreLine[COLS * 3];
+    if (list[0].score <= 0) {
+        snprintf(mobileScores, sizeof(mobileScores), "No completed runs have been recorded yet.");
+    } else {
+        for (i = 0; i < HIGH_SCORES_COUNT && list[i].score > 0; i++) {
+            snprintf(mobileScoreLine, sizeof(mobileScoreLine), "%i. %li   %s\n%s\n\n",
+                     i + 1, list[i].score, list[i].date, list[i].description);
+            appendMobileText(mobileScores, sizeof(mobileScores), mobileScoreLine);
+        }
+    }
+    mobileUiBeginTextScreen("HIGH SCORES", mobileScores);
+    waitForAcknowledgment();
+    mobileUiEndTextScreen();
+    return;
+#endif
 
     leftOffset = min(COLS - maxLength - 23 - 1, COLS/5);
 
@@ -5026,6 +5270,9 @@ short printTextBox(char *textBuf, short x, short y, short width,
     overlayDisplayBuffer(&dbuf);
 
     if (buttonCount > 0) {
+#ifdef BROGUE_ANDROID
+        mobileUiSetNextButtonListContext(NULL, textBuf);
+#endif
         return buttonInputLoop(buttons, buttonCount, x2, y2, width, by - y2 + 1 + padLines, NULL);
     } else {
         return -1;
@@ -5035,7 +5282,11 @@ short printTextBox(char *textBuf, short x, short y, short width,
 void printMonsterDetails(creature *monst) {
     char textBuf[COLS * 100];
     monsterDetails(textBuf, monst);
+#ifdef BROGUE_ANDROID
+    mobileUiSetInspectionText(textBuf);
+#else
     printTextBox(textBuf, monst->loc.x, 0, 0, &white, &black, NULL, 0);
+#endif
 }
 
 // Displays the item info box with the dark blue background.
@@ -5110,6 +5361,9 @@ unsigned long printCarriedItemDetails(item *theItem,
     buttons[b].hotkey[2] = DOWN_ARROW;
     b++;
 
+#ifdef BROGUE_ANDROID
+    mobileUiSetNextButtonListContext("ITEM DETAILS", NULL);
+#endif
     b = printTextBox(textBuf, x, y, width, &white, &interfaceBoxColor, buttons, b);
 
     if (b >= 0) {
@@ -5124,5 +5378,9 @@ void printFloorItemDetails(item *theItem) {
     char textBuf[COLS * 100];
     itemDetails(textBuf, theItem);
 
+#ifdef BROGUE_ANDROID
+    mobileUiSetInspectionText(textBuf);
+#else
     printTextBox(textBuf, theItem->loc.x, 0, 0, &white, &black, NULL, 0);
+#endif
 }
