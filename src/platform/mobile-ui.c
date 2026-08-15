@@ -62,9 +62,10 @@ static boolean mobileUseClassicFont;
    tied to that source aspect instead of a rounded visual estimate. */
 #define MOBILE_TILE_ASPECT (128.0f / 232.0f)
 
-/* Portrait needs a little more than the full-map view for readable phone
-   cells. Display -> Zoom cycles these values without changing the tile
-   aspect. The middle value preserves the current 1.25x presentation. */
+/* Display -> Zoom cycles these values without changing the tile aspect. The
+   middle value preserves the current 1.25x presentation in both portrait and
+   landscape; keeping the setting shared prevents orientation changes from
+   silently resetting the player's chosen map scale. */
 static const float mobileZoomLevels[] = { 1.00f, 1.15f, 1.25f, 1.40f, 1.55f };
 static unsigned int mobileZoomIndex = 2;
 static boolean mobileLandscapeControllerLeft;
@@ -918,7 +919,7 @@ void mobileUiUpdateLayout(int width, int height) {
     layout.gameArea.h = max(1, layout.gameArea.h - statusHeight);
     if (rogue.gameInProgress && layout.gameArea.w > 0 && layout.gameArea.h > 0) {
         const float areaAspect = (float)layout.gameArea.w / max(1, layout.gameArea.h);
-        const float zoom = layout.portrait ? mobileZoomFactor() : 1.0f;
+        const float zoom = mobileZoomFactor();
         /* Derive both crop dimensions from one zoomed height.  Recomputing
            width from the exact tile aspect after rounding prevents the map
            from being stretched independently on the two axes. */
@@ -2549,9 +2550,9 @@ void mobileUiDraw(SDL_Renderer *renderer) {
         return;
     }
 
+    int gameplayMargin = max(8, min(24, min(layout.safeArea.w, layout.safeArea.h) / 45));
     if (rogue.gameInProgress) {
-        int margin = max(8, min(24, min(layout.safeArea.w, layout.safeArea.h) / 45));
-        drawGameplayStatusBar(renderer, margin);
+        int margin = gameplayMargin;
 
         if (playbackProgressActive) {
             int density10 = mobileDensity10(layout.safeArea.w, layout.safeArea.h);
@@ -2752,6 +2753,13 @@ void mobileUiDraw(SDL_Renderer *renderer) {
                          (SDL_Color){ 208, 166, 78, 225 }, true);
         drawLabel(renderer, "CONTINUE", &continueButton,
                   (SDL_Color){ 216, 229, 218, 255 }, true);
+    }
+
+    /* Landscape controls occupy a full-height side rail, including the empty
+       area above their button grid. Draw the HUD last so that rail background
+       cannot cover the right-hand (or left-hand after swapping) stats. */
+    if (rogue.gameInProgress) {
+        drawGameplayStatusBar(renderer, gameplayMargin);
     }
 
     SDL_SetRenderDrawBlendMode(renderer, oldBlend);
