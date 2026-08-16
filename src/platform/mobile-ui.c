@@ -3254,11 +3254,19 @@ static int glyphDrawWidth(int scale) {
 }
 
 static int glyphDrawHeight(int scale) {
-    return (mobileUseClassicFont ? 10 : 9) * scale;
+    /* The generated Oryx atlas keeps lowercase descenders (g/p/q/y) on the
+       final source rows.  Drawing those cells at the old nine-unit height
+       left the tail flush with the next line and it could disappear on
+       Android's scaled renderer.  Match the classic face's ten-unit draw
+       height so every descender has a real destination row. */
+    return 10 * scale;
 }
 
 static int glyphLineHeight(int scale) {
-    return (mobileUseClassicFont ? 11 : 9) * scale;
+    /* Keep one unit of vertical leading between rows.  Besides improving
+       readability, this prevents the descender of one line from being
+       clipped by the following line or by a tight modal/message rectangle. */
+    return 11 * scale;
 }
 
 static int labelPixelWidth(int length, int scale) {
@@ -5334,10 +5342,16 @@ void mobileUiDraw(SDL_Renderer *renderer) {
                     + statusHeight + margin;
                 message.w = max(1, layout.safeArea.w - 2 * margin);
                 int textScale = 3;
-                wrappedTextLineCount(surfaceText, &message, mobileUseClassicFont,
-                                     &textScale);
+                int lineCount = wrappedTextLineCount(surfaceText, &message,
+                                                      mobileUseClassicFont,
+                                                      &textScale);
                 int lineHeight = glyphLineHeight(textScale);
-                int requestedHeight = 2 * lineHeight + mobileDp(12, density10);
+                /* Do not assume objectives/messages fit in two rows.  The
+                   full-width landscape band can safely grow into the space
+                   above the controller, so reserve every wrapped row that
+                   will actually be drawn. */
+                int requestedHeight = lineCount * lineHeight
+                    + mobileDp(12, density10);
                 int availableHeight = layout.pad[0].y - message.y - margin;
                 message.h = clampInt(requestedHeight,
                                      mobileDp(64, density10),
