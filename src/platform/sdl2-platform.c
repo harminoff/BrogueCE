@@ -243,6 +243,21 @@ static boolean pollBrogueEvent(rogueEvent *returnEvent, boolean textInput) {
                 return true;
             }
 #ifdef BROGUE_ANDROID
+        } else if (event.type == SDL_CONTROLLERDEVICEADDED
+                   || event.type == SDL_CONTROLLERDEVICEREMOVED
+                   || event.type == SDL_CONTROLLERAXISMOTION
+                   || event.type == SDL_CONTROLLERBUTTONDOWN
+                   || event.type == SDL_CONTROLLERBUTTONUP) {
+            /* Keep controller input on the same mobile adapter path as touch.
+               Unsupported or unmapped controller events are still consumed so
+               they cannot fall through as desktop mouse/keyboard actions. */
+            if (mobileUiHandleControllerEvent(&event, returnEvent)) {
+                if (returnEvent->eventType != EVENT_ERROR) return true;
+                ret = false;
+                continue;
+            }
+#endif
+#ifdef BROGUE_ANDROID
         } else if (event.type == SDL_FINGERDOWN
                    || event.type == SDL_FINGERUP
                    || event.type == SDL_FINGERMOTION) {

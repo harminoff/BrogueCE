@@ -40,7 +40,10 @@ static char textPromptTitle[64];
 static char textPromptBody[TEXT_MAX_LENGTH];
 static char textPromptInput[TEXT_MAX_LENGTH];
 static boolean inspectionMode;
-static char inspectionText[DCOLS * 3];
+/* Monster descriptions can contain the same long-form combat explanation as
+ * the desktop info panel.  Keep the complete text here; the renderer is
+ * responsible for wrapping it into the available mobile surface. */
+static char inspectionText[TEXT_MAX_LENGTH * 4];
 static pos inspectionTextLoc = { -1, -1 };
 static boolean targetingMode;
 static char targetingAction[64];
@@ -55,6 +58,34 @@ static SDL_Texture *mobileFontTexture;
 static SDL_Texture *mobileClassicFontTexture;
 static SDL_Renderer *mobileFontRenderer;
 static boolean mobileUseClassicFont;
+static short mobileMapCropX = -1;
+static short mobileMapCropY = -1;
+static short mobileMapCropWidth = -1;
+static short mobileMapCropHeight = -1;
+
+/* Controller input is kept in this adapter so it can feed the same
+ * rogueEvent contract as touch and keyboard input.  The left stick previews
+ * a cell first; the confirm button then commits the move. */
+static SDL_GameController *controllerHandle;
+static SDL_JoystickID controllerInstance = -1;
+static boolean controllerNavigationActive;
+static boolean controllerStickEngaged;
+static char controllerDirectionKey;
+static char controllerPendingKey;
+static Sint16 controllerAxisX;
+static Sint16 controllerAxisY;
+static boolean controllerConfirmHeld;
+static boolean controllerMoveHoldActive;
+static Uint32 controllerConfirmAt;
+static Uint32 controllerMoveRepeatAt;
+static short controllerPadFocus = 4;
+static boolean controllerPadFocusArmed;
+static short controllerButtonFocus;
+static short controllerPromptFocus = 11;
+
+#define MOBILE_CONTROLLER_DEADZONE 9000
+#define MOBILE_CONTROLLER_HOLD_DELAY 350
+#define MOBILE_CONTROLLER_REPEAT 85
 
 #define MOBILE_BUTTON_ROWS 8
 
@@ -80,6 +111,22 @@ static int wrappedTextLineCount(const char *source, const SDL_Rect *rect,
 static float mobileZoomFactor(void);
 static void mobileUiCycleZoom(void);
 static void mobileUiToggleControllerSide(void);
+static void setKeyEvent(rogueEvent *event, long key);
+static void setUiConsumedEvent(rogueEvent *event);
+static boolean mobileUiControllerModalActive(void);
+static char controllerDirectionKeyForVector(int dx, int dy);
+static boolean controllerAxisDirection(Sint16 rawX, Sint16 rawY,
+                                       int *dx, int *dy);
+static void controllerResetHold(void);
+static void controllerSetButtonFocus(void);
+static boolean controllerMoveButtonFocus(int dx, int dy, rogueEvent *event);
+static boolean controllerMoveTextScreen(int dx, int dy, rogueEvent *event);
+static boolean controllerMoveNumericPrompt(int dx, int dy, rogueEvent *event);
+static boolean controllerMovePadFocus(int dx, int dy, rogueEvent *event);
+static boolean controllerActivatePad(rogueEvent *event);
+static boolean controllerActivateButtonList(rogueEvent *event);
+static boolean controllerCycleCategory(int delta, rogueEvent *event);
+static void controllerBeginCursor(rogueEvent *event, char initialKey);
 
 static boolean mainMenuPresentation(void) {
     return buttonListActive && !rogue.gameInProgress
@@ -261,6 +308,11 @@ void mobileUiBeginButtonList(brogueButton *buttons, short buttonCount) {
     categoryPressed = -1;
     uiTouchActive = false;
     repeatActive = false;
+    controllerButtonFocus = 0;
+    controllerPadFocus = 4;
+    controllerPadFocusArmed = false;
+    controllerPendingKey = 0;
+    controllerResetHold();
     mobileUiUpdateLayout(layout.safeArea.w + insetLeft + insetRight,
                          layout.safeArea.h + insetTop + insetBottom);
 }
@@ -279,6 +331,10 @@ void mobileUiEndButtonList(void) {
     categoryPressed = -1;
     uiTouchActive = false;
     repeatActive = false;
+    controllerButtonFocus = 0;
+    controllerPadFocusArmed = false;
+    controllerPendingKey = 0;
+    controllerResetHold();
     mobileUiUpdateLayout(layout.safeArea.w + insetLeft + insetRight,
                          layout.safeArea.h + insetTop + insetBottom);
 }
@@ -374,6 +430,7 @@ void mobileUiBeginTextScreen(const char *title, const char *body) {
     textScreenPage = 0;
     textScreenPages = 1;
     textScreenAwaitingFreshTouch = true;
+    controllerResetHold();
     mobileUiCancelTouches();
     mobileUiUpdateLayout(layout.safeArea.w + insetLeft + insetRight,
                          layout.safeArea.h + insetTop + insetBottom);
@@ -419,6 +476,8 @@ void mobileUiBeginTextPrompt(const char *title, const char *prompt, const char *
     copyMobileText(textPromptTitle, sizeof(textPromptTitle), title && title[0] ? title : "ENTER TEXT");
     copyMobileText(textPromptBody, sizeof(textPromptBody), prompt);
     copyMobileText(textPromptInput, sizeof(textPromptInput), input);
+    controllerPromptFocus = numeric ? 11 : 0;
+    controllerResetHold();
     mobileUiCancelTouches();
     mobileUiUpdateLayout(layout.safeArea.w + insetLeft + insetRight,
                          layout.safeArea.h + insetTop + insetBottom);
@@ -561,6 +620,188 @@ static char keyForPad(int index) {
                    [clampInt(index, 0, 8)];
     if (activeCategory == 5 && index == 1 && !WIZARD_MODE) return 0;
     return key;
+}
+
+static boolean mobileUiControllerModalActive(void) {
+    return buttonListActive || textScreenActive || textPromptActive
+        || acknowledgmentActive || playbackProgressActive;
+}
+
+static char controllerDirectionKeyForVector(int dx, int dy) {
+    if (dx < 0 && dy < 0) return UPLEFT_KEY;
+    if (dx == 0 && dy < 0) return UP_KEY;
+    if (dx > 0 && dy < 0) return UPRIGHT_KEY;
+    if (dx < 0 && dy == 0) return LEFT_KEY;
+    if (dx > 0 && dy == 0) return RIGHT_KEY;
+    if (dx < 0 && dy > 0) return DOWNLEFT_KEY;
+    if (dx == 0 && dy > 0) return DOWN_KEY;
+    if (dx > 0 && dy > 0) return DOWNRIGHT_KEY;
+    return 0;
+}
+
+static boolean controllerAxisDirection(Sint16 rawX, Sint16 rawY,
+                                       int *dx, int *dy) {
+    int x = (int)rawX;
+    int y = (int)rawY;
+    int ax = abs(x), ay = abs(y);
+    if (max(ax, ay) < MOBILE_CONTROLLER_DEADZONE) {
+        if (dx) *dx = 0;
+        if (dy) *dy = 0;
+        return false;
+    }
+
+    if (ax > ay * 2) {
+        if (dx) *dx = x < 0 ? -1 : 1;
+        if (dy) *dy = 0;
+    } else if (ay > ax * 2) {
+        if (dx) *dx = 0;
+        if (dy) *dy = y < 0 ? -1 : 1;
+    } else {
+        if (dx) *dx = x < 0 ? -1 : 1;
+        if (dy) *dy = y < 0 ? -1 : 1;
+    }
+    return true;
+}
+
+static void controllerResetHold(void) {
+    controllerConfirmHeld = false;
+    controllerMoveHoldActive = false;
+    controllerConfirmAt = 0;
+    controllerMoveRepeatAt = 0;
+}
+
+static void controllerSetButtonFocus(void) {
+    short visibleCount = buttonListVisibleCount();
+    if (visibleCount <= 0) {
+        controllerButtonFocus = -1;
+        return;
+    }
+    controllerButtonFocus = (short)clampInt(controllerButtonFocus, 0,
+                                            visibleCount - 1);
+}
+
+static boolean controllerMoveButtonFocus(int dx, int dy, rogueEvent *event) {
+    if (!mobileUiButtonListActive()) return false;
+    controllerSetButtonFocus();
+    short visibleCount = buttonListVisibleCount();
+    if (visibleCount <= 0) {
+        setUiConsumedEvent(event);
+        return true;
+    }
+
+    int delta = dy;
+    if (dx != 0 && buttonListPageCount() > 1) {
+        delta = dx > 0 ? MOBILE_BUTTON_ROWS : -MOBILE_BUTTON_ROWS;
+    }
+    if (delta == 0) {
+        setUiConsumedEvent(event);
+        return true;
+    }
+
+    controllerButtonFocus = (short)clampInt(controllerButtonFocus + delta,
+                                            0, visibleCount - 1);
+    buttonListPage = (short)clampInt(controllerButtonFocus / MOBILE_BUTTON_ROWS,
+                                     0, buttonListPageCount() - 1);
+    mobileUiUpdateLayout(layout.safeArea.w + insetLeft + insetRight,
+                         layout.safeArea.h + insetTop + insetBottom);
+    setUiConsumedEvent(event);
+    return true;
+}
+
+static boolean controllerMoveTextScreen(int dx, int dy, rogueEvent *event) {
+    if (!mobileUiTextScreenActive()) return false;
+    if (dx < 0 && textScreenPage > 0) textScreenPage--;
+    else if (dx > 0 && textScreenPage + 1 < textScreenPages) textScreenPage++;
+    (void)dy;
+    setUiConsumedEvent(event);
+    return true;
+}
+
+static boolean controllerMoveNumericPrompt(int dx, int dy, rogueEvent *event) {
+    if (!mobileUiNumericPromptActive()) return false;
+    short row = controllerPromptFocus / 3;
+    short col = controllerPromptFocus % 3;
+    if (dx) col = (short)clampInt(col + (dx > 0 ? 1 : -1), 0, 2);
+    if (dy) row = (short)clampInt(row + (dy > 0 ? 1 : -1), 0, 3);
+    controllerPromptFocus = (short)(row * 3 + col);
+    setUiConsumedEvent(event);
+    return true;
+}
+
+static boolean controllerMovePadFocus(int dx, int dy, rogueEvent *event) {
+    if (!rogue.gameInProgress || targetingMode || mobileInspectionActive()) return false;
+    short row = controllerPadFocus / 3;
+    short col = controllerPadFocus % 3;
+    if (dx) col = (short)clampInt(col + (dx > 0 ? 1 : -1), 0, 2);
+    if (dy) row = (short)clampInt(row + (dy > 0 ? 1 : -1), 0, 2);
+
+    short candidate = (short)(row * 3 + col);
+    if (keyForPad(candidate) == 0) {
+        /* Disabled cells are deliberate spacing in the mobile grid. Keep a
+           controller focus on a real command by searching along the same
+           direction before giving up. */
+        int searchRow = row, searchCol = col;
+        for (int step = 0; step < 3 && keyForPad(candidate) == 0; step++) {
+            searchRow = clampInt(searchRow + dy, 0, 2);
+            searchCol = clampInt(searchCol + dx, 0, 2);
+            candidate = (short)(searchRow * 3 + searchCol);
+        }
+    }
+    if (keyForPad(candidate) != 0) {
+        controllerPadFocus = candidate;
+        controllerPadFocusArmed = true;
+    }
+    setUiConsumedEvent(event);
+    return true;
+}
+
+static boolean controllerActivateButtonList(rogueEvent *event) {
+    if (!mobileUiButtonListActive()) return false;
+    controllerSetButtonFocus();
+    short index = buttonListIndexForVisiblePosition(controllerButtonFocus);
+    if (buttonListRowEnabled(index)) setKeyEvent(event, buttonList[index].hotkey[0]);
+    else setUiConsumedEvent(event);
+    return true;
+}
+
+static boolean controllerActivatePad(rogueEvent *event) {
+    char key = keyForPad(controllerPadFocus);
+    if (key == MOBILE_ZOOM_KEY) {
+        mobileUiCycleZoom();
+        setUiConsumedEvent(event);
+    } else if (key == MOBILE_SWAP_KEY) {
+        mobileUiToggleControllerSide();
+        setUiConsumedEvent(event);
+    } else if (key) {
+        setKeyEvent(event, key);
+    } else {
+        setUiConsumedEvent(event);
+    }
+    return true;
+}
+
+static boolean controllerCycleCategory(int delta, rogueEvent *event) {
+    if (targetingMode || mobileInspectionActive()) return false;
+    activeCategory = (activeCategory + delta + MOBILE_CATEGORY_COUNT)
+        % MOBILE_CATEGORY_COUNT;
+    controllerPadFocus = 4;
+    setUiConsumedEvent(event);
+    return true;
+}
+
+static void controllerBeginCursor(rogueEvent *event, char initialKey) {
+    /* Reuse Brogue's native mouse-inspection path.  A bare Return only toggles
+       cursorMode; the mouse path also enters mainInputLoop, where directional
+       events are interpreted as cursor steps and Return confirms the target. */
+    inspectionMode = true;
+    inspectionText[0] = '\0';
+    inspectionTextLoc = INVALID_POS;
+    controllerPendingKey = initialKey;
+    repeatActive = false;
+    clearEvent(event);
+    event->eventType = MOUSE_UP;
+    event->param1 = mapToWindowX(player.loc.x);
+    event->param2 = mapToWindowY(player.loc.y);
 }
 
 static const char *mobileUrgentStatusLabel(int status) {
@@ -937,8 +1178,40 @@ void mobileUiUpdateLayout(int width, int height) {
             cropHeight = clampInt((int)(cropWidth * MOBILE_TILE_ASPECT
                                         / max(0.01f, areaAspect) + 0.5f), 1, DROWS);
         }
-        int cropX = clampInt(player.loc.x - cropWidth / 2, 0, DCOLS - cropWidth);
-        int cropY = clampInt(player.loc.y - cropHeight / 2, 0, DROWS - cropHeight);
+        boolean cursorCamera = (rogue.cursorMode || inspectionMode)
+            && isPosInMap(rogue.cursorLoc);
+        boolean cropChanged = mobileMapCropWidth != cropWidth
+            || mobileMapCropHeight != cropHeight;
+        int cropX;
+        int cropY;
+        if (!cursorCamera || cropChanged || mobileMapCropX < 0 || mobileMapCropY < 0) {
+            /* Normal play and a newly opened cursor begin centered on the
+             * player, preserving the existing viewport behavior. */
+            cropX = clampInt(player.loc.x - cropWidth / 2, 0, DCOLS - cropWidth);
+            cropY = clampInt(player.loc.y - cropHeight / 2, 0, DROWS - cropHeight);
+        } else {
+            /* While exploring, retain the current camera until the cursor
+             * actually crosses an edge, then advance by the smallest amount
+             * needed to bring that cell back into view. */
+            cropX = mobileMapCropX;
+            cropY = mobileMapCropY;
+            if (rogue.cursorLoc.x < cropX) {
+                cropX = rogue.cursorLoc.x;
+            } else if (rogue.cursorLoc.x >= cropX + cropWidth) {
+                cropX = rogue.cursorLoc.x - cropWidth + 1;
+            }
+            if (rogue.cursorLoc.y < cropY) {
+                cropY = rogue.cursorLoc.y;
+            } else if (rogue.cursorLoc.y >= cropY + cropHeight) {
+                cropY = rogue.cursorLoc.y - cropHeight + 1;
+            }
+            cropX = clampInt(cropX, 0, DCOLS - cropWidth);
+            cropY = clampInt(cropY, 0, DROWS - cropHeight);
+        }
+        mobileMapCropX = (short)cropX;
+        mobileMapCropY = (short)cropY;
+        mobileMapCropWidth = (short)cropWidth;
+        mobileMapCropHeight = (short)cropHeight;
         layout.mapWindow = (SDL_Rect){
             STAT_BAR_WIDTH + 1 + cropX,
             MESSAGE_LINES + cropY,
@@ -995,6 +1268,313 @@ static int touchX(float normalizedX) {
 
 static int touchY(float normalizedY) {
     return (int)(normalizedY * max(1, layout.safeArea.y + layout.safeArea.h + insetBottom));
+}
+
+static boolean controllerHandleDirection(int dx, int dy, rogueEvent *event) {
+    char key = controllerDirectionKeyForVector(dx, dy);
+    if (!key) {
+        setUiConsumedEvent(event);
+        return true;
+    }
+    if (controllerStickEngaged && controllerDirectionKey == key) {
+        setUiConsumedEvent(event);
+        return true;
+    }
+    controllerDirectionKey = key;
+    controllerStickEngaged = true;
+
+    if (mobileUiTextScreenActive()) return controllerMoveTextScreen(dx, dy, event);
+    if (mobileUiNumericPromptActive()) return controllerMoveNumericPrompt(dx, dy, event);
+    if (mobileUiTextPromptActive() || mobileUiAcknowledgmentActive()) {
+        setUiConsumedEvent(event);
+        return true;
+    }
+    if (mobileUiButtonListActive()) return controllerMoveButtonFocus(dx, dy, event);
+
+    if (targetingMode || mobileInspectionActive()) {
+        repeatActive = true;
+        repeatKey = key;
+        repeatAt = SDL_GetTicks() + MOBILE_CONTROLLER_HOLD_DELAY;
+        setKeyEvent(event, key);
+        return true;
+    }
+
+    if (!rogue.gameInProgress) {
+        setUiConsumedEvent(event);
+        return true;
+    }
+
+    /* While A is held after a confirmed cursor move, the stick changes the
+       walking direction directly instead of reopening the cursor. */
+    if (controllerConfirmHeld && controllerMoveHoldActive) {
+        repeatActive = false;
+        setKeyEvent(event, key);
+        return true;
+    }
+
+    /* Brogue owns cursor activation and highlighting. Use the same synthetic
+       map click that desktop inspection uses so mainInputLoop consumes the
+       queued stick direction as a cursor step, not as a player movement. */
+    controllerBeginCursor(event, key);
+    return true;
+}
+
+static boolean controllerHandleDpad(int dx, int dy, rogueEvent *event) {
+    if (mobileUiControllerModalActive() || targetingMode || mobileInspectionActive()) {
+        return controllerHandleDirection(dx, dy, event);
+    }
+    return controllerMovePadFocus(dx, dy, event);
+}
+
+static boolean controllerHandleButton(Uint8 button, boolean down, rogueEvent *event) {
+    if (!down) {
+        if (button == SDL_CONTROLLER_BUTTON_A) {
+            controllerResetHold();
+            setUiConsumedEvent(event);
+            return true;
+        }
+        if (button == SDL_CONTROLLER_BUTTON_LEFTSTICK) {
+            controllerStickEngaged = false;
+            controllerDirectionKey = 0;
+            repeatActive = false;
+            setUiConsumedEvent(event);
+            return true;
+        }
+        if (button == SDL_CONTROLLER_BUTTON_DPAD_UP
+            || button == SDL_CONTROLLER_BUTTON_DPAD_DOWN
+            || button == SDL_CONTROLLER_BUTTON_DPAD_LEFT
+            || button == SDL_CONTROLLER_BUTTON_DPAD_RIGHT) {
+            controllerStickEngaged = false;
+            controllerDirectionKey = 0;
+            repeatActive = false;
+            setUiConsumedEvent(event);
+            return true;
+        }
+        setUiConsumedEvent(event);
+        return true;
+    }
+
+    switch (button) {
+        case SDL_CONTROLLER_BUTTON_A:
+            controllerConfirmHeld = true;
+            controllerConfirmAt = SDL_GetTicks();
+            controllerMoveHoldActive = false;
+            if (mobileUiTextScreenActive()) {
+                if (textScreenPage + 1 < textScreenPages) textScreenPage++;
+                else setKeyEvent(event, ACKNOWLEDGE_KEY);
+                controllerResetHold();
+                return true;
+            }
+            if (mobileUiNumericPromptActive()) {
+                static const long numericKeys[12] = {
+                    '1', '2', '3', '4', '5', '6',
+                    '7', '8', '9', DELETE_KEY, '0', RETURN_KEY
+                };
+                setKeyEvent(event, numericKeys[controllerPromptFocus]);
+                controllerResetHold();
+                return true;
+            }
+            if (mobileUiTextPromptActive()) {
+                setKeyEvent(event, RETURN_KEY);
+                controllerResetHold();
+                return true;
+            }
+            if (mobileUiButtonListActive()) {
+                controllerActivateButtonList(event);
+                controllerResetHold();
+                return true;
+            }
+            if (mobileUiAcknowledgmentActive()) {
+                setKeyEvent(event, ACKNOWLEDGE_KEY);
+                controllerResetHold();
+                return true;
+            }
+            if (controllerPadFocusArmed && rogue.gameInProgress
+                && !targetingMode && !mobileInspectionActive()) {
+                controllerActivatePad(event);
+                controllerPadFocusArmed = false;
+                controllerResetHold();
+                return true;
+            }
+            repeatActive = false;
+            if (targetingMode || mobileInspectionActive()) {
+                setKeyEvent(event, RETURN_KEY);
+            } else if (rogue.gameInProgress) {
+                controllerBeginCursor(event, 0);
+            } else {
+                setUiConsumedEvent(event);
+                controllerResetHold();
+            }
+            return true;
+
+        case SDL_CONTROLLER_BUTTON_B:
+            controllerResetHold();
+            if (mobileUiAcknowledgmentActive()) setKeyEvent(event, ACKNOWLEDGE_KEY);
+            else mobileUiHandleBack(event);
+            return true;
+
+        case SDL_CONTROLLER_BUTTON_X:
+            controllerResetHold();
+            if (!mobileUiControllerModalActive() && rogue.gameInProgress
+                && !targetingMode) {
+                activeCategory = 2;
+                setKeyEvent(event, INVENTORY_KEY);
+            } else {
+                setUiConsumedEvent(event);
+            }
+            return true;
+
+        case SDL_CONTROLLER_BUTTON_Y:
+            controllerResetHold();
+            if (!mobileUiControllerModalActive() && rogue.gameInProgress
+                && !targetingMode && !mobileInspectionActive()) {
+                activeCategory = 1;
+                controllerBeginCursor(event, 0);
+            } else if (targetingMode || mobileInspectionActive()) {
+                setKeyEvent(event, RETURN_KEY);
+            } else {
+                setUiConsumedEvent(event);
+            }
+            return true;
+
+        case SDL_CONTROLLER_BUTTON_LEFTSHOULDER:
+            controllerResetHold();
+            if (mobileUiButtonListActive()) return controllerMoveButtonFocus(-1, 0, event);
+            if (mobileUiTextScreenActive()) return controllerMoveTextScreen(-1, 0, event);
+            if (targetingMode) {
+                setKeyEvent(event, ESCAPE_KEY);
+                return true;
+            }
+            if (mobileInspectionActive()) {
+                setKeyEvent(event, ESCAPE_KEY);
+                return true;
+            }
+            return controllerCycleCategory(-1, event);
+
+        case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER:
+            controllerResetHold();
+            if (mobileUiButtonListActive()) return controllerMoveButtonFocus(1, 0, event);
+            if (mobileUiTextScreenActive()) return controllerMoveTextScreen(1, 0, event);
+            if (targetingMode) {
+                setKeyEvent(event, TAB_KEY);
+                return true;
+            }
+            if (mobileInspectionActive()) {
+                setKeyEvent(event, ESCAPE_KEY);
+                return true;
+            }
+            return controllerCycleCategory(1, event);
+
+        case SDL_CONTROLLER_BUTTON_START:
+            controllerResetHold();
+            activeCategory = 5;
+            setUiConsumedEvent(event);
+            return true;
+
+        case SDL_CONTROLLER_BUTTON_BACK:
+        case SDL_CONTROLLER_BUTTON_GUIDE:
+            controllerResetHold();
+            mobileUiHandleBack(event);
+            return true;
+
+        case SDL_CONTROLLER_BUTTON_LEFTSTICK:
+            controllerResetHold();
+            setUiConsumedEvent(event);
+            return true;
+
+        case SDL_CONTROLLER_BUTTON_DPAD_UP:
+            return controllerHandleDpad(0, -1, event);
+        case SDL_CONTROLLER_BUTTON_DPAD_DOWN:
+            return controllerHandleDpad(0, 1, event);
+        case SDL_CONTROLLER_BUTTON_DPAD_LEFT:
+            return controllerHandleDpad(-1, 0, event);
+        case SDL_CONTROLLER_BUTTON_DPAD_RIGHT:
+            return controllerHandleDpad(1, 0, event);
+
+        default:
+            setUiConsumedEvent(event);
+            return true;
+    }
+}
+
+boolean mobileUiHandleControllerEvent(const SDL_Event *source, rogueEvent *event) {
+    if (!source || !event) return false;
+    clearEvent(event);
+    if (source->type != SDL_CONTROLLERDEVICEADDED
+        && source->type != SDL_CONTROLLERDEVICEREMOVED) {
+        controllerNavigationActive = true;
+    }
+
+    switch (source->type) {
+        case SDL_CONTROLLERDEVICEADDED:
+            if (!controllerHandle) {
+                controllerHandle = SDL_GameControllerOpen(source->cdevice.which);
+                if (controllerHandle) {
+                    controllerInstance = SDL_JoystickInstanceID(
+                        SDL_GameControllerGetJoystick(controllerHandle));
+                }
+            }
+            setUiConsumedEvent(event);
+            return true;
+
+        case SDL_CONTROLLERDEVICEREMOVED:
+            if (controllerHandle && source->cdevice.which == controllerInstance) {
+                SDL_GameControllerClose(controllerHandle);
+                controllerHandle = NULL;
+                controllerInstance = -1;
+            }
+            controllerAxisX = controllerAxisY = 0;
+            controllerDirectionKey = 0;
+            controllerStickEngaged = false;
+            controllerPendingKey = 0;
+            controllerResetHold();
+            controllerNavigationActive = false;
+            repeatActive = false;
+            setUiConsumedEvent(event);
+            return true;
+
+        case SDL_CONTROLLERAXISMOTION:
+            if (source->caxis.which != controllerInstance && controllerInstance != -1) {
+                setUiConsumedEvent(event);
+                return true;
+            }
+            if (source->caxis.axis == SDL_CONTROLLER_AXIS_LEFTX) {
+                controllerAxisX = source->caxis.value;
+            } else if (source->caxis.axis == SDL_CONTROLLER_AXIS_LEFTY) {
+                controllerAxisY = source->caxis.value;
+            } else {
+                setUiConsumedEvent(event);
+                return true;
+            }
+            {
+                int dx = 0, dy = 0;
+                if (!controllerAxisDirection(controllerAxisX, controllerAxisY, &dx, &dy)) {
+                    controllerStickEngaged = false;
+                    controllerDirectionKey = 0;
+                    repeatActive = false;
+                    setUiConsumedEvent(event);
+                    return true;
+                }
+                return controllerHandleDirection(dx, dy, event);
+            }
+
+        case SDL_CONTROLLERBUTTONDOWN:
+            if (controllerInstance != -1 && source->cbutton.which != controllerInstance) {
+                setUiConsumedEvent(event);
+                return true;
+            }
+            return controllerHandleButton(source->cbutton.button, true, event);
+
+        case SDL_CONTROLLERBUTTONUP:
+            if (controllerInstance != -1 && source->cbutton.which != controllerInstance) {
+                setUiConsumedEvent(event);
+                return true;
+            }
+            return controllerHandleButton(source->cbutton.button, false, event);
+
+        default:
+            return false;
+    }
 }
 
 boolean mobileUiHandleTouchDown(float normalizedX, float normalizedY, rogueEvent *event) {
@@ -1250,10 +1830,35 @@ boolean mobileUiHandleTouchUp(float normalizedX, float normalizedY, rogueEvent *
 }
 
 boolean mobileUiPollRepeat(rogueEvent *event) {
-    if (!repeatActive) return false;
     Uint32 now = SDL_GetTicks();
+
+    if (controllerPendingKey) {
+        char pending = controllerPendingKey;
+        controllerPendingKey = 0;
+        setKeyEvent(event, pending);
+        return true;
+    }
+
+    if (controllerConfirmHeld && controllerDirectionKey) {
+        if (mobileUiControllerModalActive() || targetingMode || mobileInspectionActive()) {
+            controllerResetHold();
+        } else if (!controllerMoveHoldActive
+                   && (Sint32)(now - controllerConfirmAt)
+                          >= MOBILE_CONTROLLER_HOLD_DELAY) {
+            controllerMoveHoldActive = true;
+            controllerMoveRepeatAt = now;
+        }
+        if (controllerMoveHoldActive
+            && (Sint32)(now - controllerMoveRepeatAt) >= 0) {
+            controllerMoveRepeatAt = now + MOBILE_CONTROLLER_REPEAT;
+            setKeyEvent(event, controllerDirectionKey);
+            return true;
+        }
+    }
+
+    if (!repeatActive) return false;
     if ((Sint32)(now - repeatAt) < 0) return false;
-    repeatAt = now + 85;
+    repeatAt = now + MOBILE_CONTROLLER_REPEAT;
     setKeyEvent(event, repeatKey);
     return true;
 }
@@ -1269,6 +1874,11 @@ boolean mobileUiHandleBack(rogueEvent *event) {
 
 void mobileUiCancelTouches(void) {
     repeatActive = false;
+    controllerPendingKey = 0;
+    controllerDirectionKey = 0;
+    controllerStickEngaged = false;
+    controllerPadFocusArmed = false;
+    controllerResetHold();
     buttonListPressed = -1;
     buttonListCancelPressed = false;
     uiTouchActive = false;
@@ -1626,7 +2236,8 @@ static boolean isTextSectionHeading(const char *line) {
         if (isalpha(c)) {
             if (!isupper(c)) return false;
             letters++;
-        } else if (!isspace(c) && c != '&' && c != '/') {
+        } else if (!isspace(c) && c != '&' && c != '/' && c != '-'
+                   && !isdigit(c)) {
             return false;
         }
     }
@@ -1636,7 +2247,8 @@ static boolean isTextSectionHeading(const char *line) {
 static int drawWrappedTextPageStyled(SDL_Renderer *renderer, const char *source,
                                      const SDL_Rect *rect, int requestedPage,
                                      SDL_Color color, boolean centered,
-                                     boolean accentHeadings) {
+                                     boolean accentHeadings,
+                                     boolean outlined) {
     int scale, maxChars, linesPerPage;
     int pages = wrappedTextMetrics(source, rect, mobileUseClassicFont,
                                    &scale, &maxChars, &linesPerPage);
@@ -1667,8 +2279,19 @@ static int drawWrappedTextPageStyled(SDL_Renderer *renderer, const char *source,
                 SDL_RenderFillRect(renderer, &marker);
             }
             boolean heading = accentHeadings && isTextSectionHeading(line);
-            SDL_Color lineColor = heading
-                ? (SDL_Color){ 221, 180, 96, 255 } : color;
+            SDL_Color lineColor = color;
+            if (heading) {
+                lineColor = outlined
+                    ? (SDL_Color){ 255, 252, 224, 255 }
+                    : (SDL_Color){ 246, 235, 190, 255 };
+                if (outlined && strncmp(line, "HEALTH", 6) == 0) {
+                    lineColor = (SDL_Color){ 157, 224, 164, 255 };
+                } else if (outlined && strncmp(line, "DEFENSE", 7) == 0) {
+                    lineColor = (SDL_Color){ 143, 210, 226, 255 };
+                } else if (outlined && strncmp(line, "DAMAGE", 6) == 0) {
+                    lineColor = (SDL_Color){ 240, 157, 135, 255 };
+                }
+            }
             int textWidth = labelPixelWidth((int)strlen(line), scale);
             int x = centered ? rect->x + max(4, (rect->w - textWidth) / 2)
                              : rect->x + 4;
@@ -1683,6 +2306,21 @@ static int drawWrappedTextPageStyled(SDL_Renderer *renderer, const char *source,
             setGlyphColor(renderer, lineColor);
             for (int i = 0; line[i]; i++) {
                 if (!isspace((unsigned char)line[i])) {
+                    if (outlined) {
+                        SDL_Color outlineColor = { 0, 0, 0, 245 };
+                        int outline = max(2, scale / 2);
+                        setGlyphColor(renderer, outlineColor);
+                        for (int oy = -outline; oy <= outline; oy++) {
+                            for (int ox = -outline; ox <= outline; ox++) {
+                                if (ox || oy) {
+                                    drawGlyph(renderer, line[i],
+                                              x + i * glyphAdvance(scale) + ox,
+                                              y + oy, scale);
+                                }
+                            }
+                        }
+                        setGlyphColor(renderer, lineColor);
+                    }
                     drawGlyph(renderer, line[i], x + i * glyphAdvance(scale), y, scale);
                 }
             }
@@ -1696,7 +2334,7 @@ static int drawWrappedTextPage(SDL_Renderer *renderer, const char *source,
                                const SDL_Rect *rect, int requestedPage,
                                SDL_Color color) {
     return drawWrappedTextPageStyled(renderer, source, rect, requestedPage,
-                                     color, false, false);
+                                     color, false, false, false);
 }
 
 static void setRenderColor(SDL_Renderer *renderer, SDL_Color color) {
@@ -2323,7 +2961,7 @@ void mobileUiDraw(SDL_Renderer *renderer) {
         if (mobileUiTextScreenActive()) {
             textScreenPages = (short)drawWrappedTextPageStyled(
                 renderer, textScreenBody, &textBody, textScreenPage,
-                (SDL_Color){ 200, 215, 207, 255 }, false, true);
+                (SDL_Color){ 200, 215, 207, 255 }, false, true, false);
             textScreenPage = (short)clampInt(textScreenPage, 0, textScreenPages - 1);
             if (textScreenPages > 1) {
                 drawPageControls(renderer, &layout.listPrevious, &layout.listNext,
@@ -2376,9 +3014,13 @@ void mobileUiDraw(SDL_Renderer *renderer) {
                 for (int index = 0; index < 12; index++) {
                     SDL_Rect key;
                     numericPromptKeyRect(index, &key);
+                    boolean focused = controllerNavigationActive
+                        && controllerPromptFocus == index;
                     drawLayeredPanel(renderer, &key,
-                                     (SDL_Color){ 14, 28, 35, 250 },
-                                     (SDL_Color){ 67, 112, 120, 230 },
+                                     focused ? (SDL_Color){ 35, 61, 67, 255 }
+                                             : (SDL_Color){ 14, 28, 35, 250 },
+                                     focused ? (SDL_Color){ 194, 224, 226, 255 }
+                                             : (SDL_Color){ 67, 112, 120, 230 },
                                      index == 11
                                          ? (SDL_Color){ 196, 153, 69, 220 }
                                          : (SDL_Color){ 86, 139, 143, 180 }, true);
@@ -2427,12 +3069,12 @@ void mobileUiDraw(SDL_Renderer *renderer) {
                 drawWrappedTextPageStyled(renderer, buttonListBody,
                                            &layout.modalBody, 0,
                                            (SDL_Color){ 147, 178, 177, 255 },
-                                           true, false);
+                                           true, false, false);
             } else if (inventory) {
                 drawWrappedTextPageStyled(renderer, buttonListBody,
                                            &layout.modalBody, 0,
                                            (SDL_Color){ 142, 174, 171, 255 },
-                                           true, false);
+                                           true, false, false);
             } else if (itemDetails) {
                 int markerWidth = max(2, mobileDp(2, density10));
                 SDL_Rect marker = {
@@ -2446,7 +3088,7 @@ void mobileUiDraw(SDL_Renderer *renderer) {
                 drawWrappedTextPageStyled(renderer, buttonListBody,
                                            &layout.modalBody, 0,
                                            (SDL_Color){ 197, 214, 206, 255 },
-                                           false, false);
+                                           false, false, false);
             } else {
                 int panelInset = mobileDp(8, density10);
                 SDL_Rect contextPanel = {
@@ -2462,7 +3104,7 @@ void mobileUiDraw(SDL_Renderer *renderer) {
                 drawWrappedTextPageStyled(renderer, buttonListBody,
                                            &layout.modalBody, 0,
                                            (SDL_Color){ 190, 207, 201, 255 },
-                                           false, true);
+                                           false, true, false);
             }
         }
 
@@ -2473,31 +3115,34 @@ void mobileUiDraw(SDL_Renderer *renderer) {
             brogueButton *button = &buttonList[buttonIndex];
             boolean enabled = buttonListRowEnabled(buttonIndex);
             boolean pressed = buttonIndex == buttonListPressed;
+            boolean focused = controllerNavigationActive
+                && buttonListIndexForVisiblePosition(controllerButtonFocus)
+                    == buttonIndex;
             if (inventory) {
                 drawInventoryRow(renderer, button, &layout.listRows[i],
-                                 enabled, pressed, density10);
+                                 enabled, pressed || focused, density10);
                 continue;
             }
             if (itemDetails) {
                 drawItemAction(renderer, button, &layout.listRows[i],
-                               enabled, pressed, density10);
+                               enabled, pressed || focused, density10);
                 continue;
             }
             SDL_Color accent = enabled ? buttonAccent(button->text)
                                       : (SDL_Color){ 57, 67, 68, 255 };
             SDL_Color fill = enabled
-                ? (pressed ? (SDL_Color){ 30, 61, 67, 255 }
+                ? ((pressed || focused) ? (SDL_Color){ 30, 61, 67, 255 }
                            : (mainMenu ? (SDL_Color){ 11, 22, 29, 246 }
-                                       : (SDL_Color){ 13, 27, 34, 248 }))
+                                        : (SDL_Color){ 13, 27, 34, 248 }))
                 : (SDL_Color){ 9, 14, 18, 235 };
             SDL_Color border = enabled
-                ? (pressed ? (SDL_Color){ 137, 188, 190, 255 }
+                ? ((pressed || focused) ? (SDL_Color){ 137, 188, 190, 255 }
                            : (SDL_Color){ 58, 96, 101, 230 })
                 : (SDL_Color){ 42, 50, 52, 210 };
             SDL_Rect card = layout.listRows[i];
             if (pressed) card.y += min(3, max(1, card.h / 30));
             drawLayeredPanel(renderer, &card, fill, border, accent,
-                             enabled && !pressed);
+                             enabled && !pressed && !focused);
 
             int labelInset = max(mobileDp(22, density10), card.h / 5);
             SDL_Rect labelRect = card;
@@ -2630,26 +3275,56 @@ void mobileUiDraw(SDL_Renderer *renderer) {
             int density10 = mobileDensity10(layout.safeArea.w, layout.safeArea.h);
             boolean inspectionMessage = inspecting && inspectionText[0];
             /* All transient map text now lives directly below the stat ledger.
-             * A small glyph shadow keeps the free text legible over bright
-             * tiles without restoring the old bottom banner/card. */
+             * Inspection is a real information panel: give it a translucent
+             * Brogue frame and a padded reading column instead of floating
+             * centered glyphs over the dungeon. */
             SDL_Rect message = {
                 layout.gameArea.x + margin,
                 layout.gameArea.y + margin,
                 max(1, layout.gameArea.w - 2 * margin),
-                max(1, min(layout.gameArea.h / 3,
-                           mobileDp(inspectionMessage ? 96 : 64, density10)))
+                max(1, min(layout.gameArea.h * (inspectionMessage ? 3 : 1) / 5,
+                           mobileDp(inspectionMessage ? 420 : 64, density10)))
             };
-            SDL_Rect shadow = message;
+            if (inspectionMessage) {
+                int textScale = 3;
+                int lineCount = wrappedTextLineCount(surfaceText, &message,
+                                                     mobileUseClassicFont,
+                                                     &textScale);
+                int panelPadding = mobileDp(10, density10);
+                int contentHeight = lineCount * glyphLineHeight(textScale)
+                                    + panelPadding + mobileDp(8, density10);
+                message.h = clampInt(contentHeight,
+                                     mobileDp(112, density10),
+                                     max(mobileDp(180, density10),
+                                         layout.gameArea.h * 3 / 5));
+            }
+            if (inspectionMessage && message.h >= mobileDp(132, density10)) {
+                /* Long inspection copy should improve map readability rather
+                 * than compete with the light revealed tiles. Dim only the
+                 * dungeon viewport; the stat ledger and controls remain crisp. */
+                setRenderColor(renderer, (SDL_Color){ 0, 0, 0, 118 });
+                SDL_RenderFillRect(renderer, &layout.gameArea);
+            }
+            SDL_Rect textRect = message;
+            if (inspectionMessage) {
+                /* Keep the map fully visible. Inspection is free text with a
+                 * black glyph outline; there is no backing strip or card. */
+                int topInset = mobileDp(4, density10);
+                textRect.y += topInset;
+                textRect.h = max(1, textRect.h - topInset);
+            }
+            SDL_Rect shadow = textRect;
             shadow.x += max(1, mobileDp(1, density10));
             shadow.y += max(1, mobileDp(1, density10));
             drawWrappedTextPageStyled(renderer, surfaceText, &shadow, 0,
                                       (SDL_Color){ 0, 0, 0, 230 },
-                                      true, false);
-            drawWrappedTextPageStyled(renderer, surfaceText, &message, 0,
+                                      !inspectionMessage, inspectionMessage, false);
+            drawWrappedTextPageStyled(renderer, surfaceText, &textRect, 0,
                                       inspectionMessage
-                                          ? (SDL_Color){ 222, 226, 207, 255 }
+                                          ? (SDL_Color){ 238, 241, 222, 255 }
                                           : (SDL_Color){ 220, 218, 190, 255 },
-                                      true, false);
+                                      !inspectionMessage, inspectionMessage,
+                                      inspectionMessage);
         }
     }
 
@@ -2706,15 +3381,18 @@ void mobileUiDraw(SDL_Renderer *renderer) {
         boolean enabled = keyForPad(i) != 0;
         boolean isCenter = i == 4 && (activeCategory == 0 || mobileInspectionActive());
         boolean pressed = i == padPressed;
+        boolean focused = controllerNavigationActive && controllerPadFocusArmed
+            && !targetingMode && !mobileInspectionActive()
+            && i == controllerPadFocus;
         SDL_SetRenderDrawColor(renderer,
-                               pressed ? 62 : (isCenter ? 34 : (enabled ? 17 : 8)),
-                               pressed ? 103 : (isCenter ? 31 : (enabled ? 23 : 12)),
-                               pressed ? 111 : (isCenter ? 24 : (enabled ? 28 : 15)), 255);
+                               (pressed || focused) ? 62 : (isCenter ? 34 : (enabled ? 17 : 8)),
+                               (pressed || focused) ? 103 : (isCenter ? 31 : (enabled ? 23 : 12)),
+                               (pressed || focused) ? 111 : (isCenter ? 24 : (enabled ? 28 : 15)), 255);
         SDL_RenderFillRect(renderer, &layout.pad[i]);
         SDL_SetRenderDrawColor(renderer,
-                               pressed ? 194 : (isCenter ? 142 : (enabled ? 100 : 39)),
-                               pressed ? 224 : (isCenter ? 118 : (enabled ? 92 : 47)),
-                               pressed ? 226 : (isCenter ? 72 : (enabled ? 68 : 48)), 255);
+                               (pressed || focused) ? 194 : (isCenter ? 142 : (enabled ? 100 : 39)),
+                               (pressed || focused) ? 224 : (isCenter ? 118 : (enabled ? 92 : 47)),
+                               (pressed || focused) ? 226 : (isCenter ? 72 : (enabled ? 68 : 48)), 255);
         SDL_RenderDrawRect(renderer, &layout.pad[i]);
         SDL_SetRenderDrawColor(renderer,
                                enabled ? 55 : 24,

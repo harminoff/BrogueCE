@@ -4234,6 +4234,83 @@ static void appendMobileDiscoveryCategory(char *destination, size_t destinationS
     }
     appendMobileText(destination, destinationSize, "\n");
 }
+
+/* The desktop sidebar exposes a compact monster ledger (name, health and
+ * active conditions) alongside the full monsterDetails() explanation.  The
+ * Android inspection surface has no sidebar, so prepend that ledger to the
+ * desktop-authored text rather than dropping those useful combat facts. */
+static void appendMobileMonsterInfo(char *destination, size_t destinationSize,
+                                    creature *monst) {
+    char name[COLS], line[COLS * 2];
+    short lowDamage, highDamage;
+
+    monsterName(name, monst, false);
+    upperCase(name);
+    snprintf(line, sizeof(line), "%s\n", name);
+    appendMobileText(destination, destinationSize, line);
+
+    if (monst->info.maxHP > 1 && !(monst->info.flags & MONST_INVULNERABLE)) {
+        snprintf(line, sizeof(line), "HEALTH %i/%i\n", monst->currentHP,
+                 monst->info.maxHP);
+        appendMobileText(destination, destinationSize, line);
+    }
+
+    lowDamage = (short) (monst->info.damage.lowerBound
+                         * monsterDamageAdjustmentAmount(monst) / FP_FACTOR);
+    highDamage = (short) (monst->info.damage.upperBound
+                          * monsterDamageAdjustmentAmount(monst) / FP_FACTOR);
+    snprintf(line, sizeof(line), "DEFENSE %i\nDAMAGE %i-%i\n",
+             monst->info.defense, lowDamage, highDamage);
+    appendMobileText(destination, destinationSize, line);
+
+    if (monst->status[STATUS_POISONED] > 0) {
+        appendMobileText(destination, destinationSize, "POISONED\n");
+    }
+    if (monst->status[STATUS_WEAKENED] > 0) {
+        snprintf(line, sizeof(line), "WEAKENED %i\n", monst->weaknessAmount);
+        appendMobileText(destination, destinationSize, line);
+    }
+    if (monst->status[STATUS_LEVITATING] > 0) {
+        appendMobileText(destination, destinationSize,
+                         monst == &player ? "LEVITATING\n" : "FLYING\n");
+    }
+    for (short status = 0; status < NUMBER_OF_STATUS_EFFECTS; status++) {
+        if (status == STATUS_POISONED || status == STATUS_WEAKENED
+            || status == STATUS_LEVITATING) {
+            continue;
+        }
+        if (statusEffectCatalog[status].name[0] && monst->status[status] > 0) {
+            snprintf(line, sizeof(line), "%s %i\n", statusEffectCatalog[status].name,
+                     monst->status[status]);
+            appendMobileText(destination, destinationSize, line);
+        }
+    }
+    appendMobileText(destination, destinationSize, "\n");
+}
+
+static void appendMobileMonsterDescription(char *destination, size_t destinationSize,
+                                           const char *source) {
+    const char *cursor = source ? source : "";
+    boolean atLineStart = true;
+    while (*cursor) {
+        if (*cursor == '\n') {
+            /* monsterDetails() uses an indented newline between paragraphs;
+             * make that structure visible in the mobile reading column. */
+            appendMobileText(destination, destinationSize, "\n\n");
+            cursor++;
+            while (*cursor == ' ' || *cursor == '\t') cursor++;
+            atLineStart = true;
+            continue;
+        }
+        if (atLineStart && (*cursor == ' ' || *cursor == '\t')) {
+            cursor++;
+            continue;
+        }
+        char character[2] = { *cursor++, '\0' };
+        appendMobileText(destination, destinationSize, character);
+        atLineStart = false;
+    }
+}
 #endif
 
 void printHelpScreen() {
@@ -5283,7 +5360,12 @@ void printMonsterDetails(creature *monst) {
     char textBuf[COLS * 100];
     monsterDetails(textBuf, monst);
 #ifdef BROGUE_ANDROID
-    mobileUiSetInspectionText(textBuf);
+    char mobileText[COLS * 100];
+    mobileText[0] = '\0';
+    appendMobileMonsterInfo(mobileText, sizeof(mobileText), monst);
+    appendMobileText(mobileText, sizeof(mobileText), "DESCRIPTION\n");
+    appendMobileMonsterDescription(mobileText, sizeof(mobileText), textBuf);
+    mobileUiSetInspectionText(mobileText);
 #else
     printTextBox(textBuf, monst->loc.x, 0, 0, &white, &black, NULL, 0);
 #endif

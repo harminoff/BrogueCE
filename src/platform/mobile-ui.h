@@ -68,6 +68,7 @@ void mobileUiEndTargeting(void);
 boolean mobileUiTargetingActive(void);
 boolean mobileUiHandleTouchDown(float normalizedX, float normalizedY, rogueEvent *event);
 boolean mobileUiHandleTouchUp(float normalizedX, float normalizedY, rogueEvent *event);
+boolean mobileUiHandleControllerEvent(const SDL_Event *source, rogueEvent *event);
 boolean mobileUiPollRepeat(rogueEvent *event);
 boolean mobileUiHandleBack(rogueEvent *event);
 void mobileUiCancelTouches(void);

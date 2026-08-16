@@ -408,7 +408,19 @@ void printLocationDescription(short x, short y) {
     /* The desktop renderer writes flavor text into a terminal row that is
        outside the cropped mobile map. Preserve that canonical description
        and let the Android shell present it beside its cursor controls. */
-    mobileUiSetInspectionText(buf);
+    creature *monst = monsterAtLoc((pos){ x, y });
+    boolean monsterDetailsVisible = monst
+        && monst != &player
+        && (canSeeMonster(monst) || rogue.playbackOmniscience)
+        && (!player.status[STATUS_HALLUCINATING]
+            || rogue.playbackOmniscience
+            || player.status[STATUS_TELEPATHIC]);
+    /* mainInputLoop() has already supplied the desktop monster info panel
+       for this cell. Do not immediately replace it with the shorter flavor
+       sentence ("the rat is standing..."). */
+    if (!monsterDetailsVisible) {
+        mobileUiSetInspectionText(buf);
+    }
 #endif
     flavorMessage(buf);
 }
