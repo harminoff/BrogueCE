@@ -4939,6 +4939,8 @@ void mobileUiDraw(SDL_Renderer *renderer) {
     if (!renderer || layout.safeArea.w <= 0) return;
     ensureMobileLayoutLoaded();
     mobileUseClassicFont = false;
+    SDL_Rect transientMessageRect = { 0, 0, 0, 0 };
+    boolean transientMessageVisible = false;
     SDL_BlendMode oldBlend;
     SDL_GetRenderDrawBlendMode(renderer, &oldBlend);
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
@@ -5385,6 +5387,8 @@ void mobileUiDraw(SDL_Renderer *renderer) {
                 textRect.y += topInset;
                 textRect.h = max(1, textRect.h - topInset);
             }
+            transientMessageRect = message;
+            transientMessageVisible = true;
             SDL_Rect shadow = textRect;
             shadow.x += max(1, mobileDp(1, density10));
             shadow.y += max(1, mobileDp(1, density10));
@@ -5403,7 +5407,30 @@ void mobileUiDraw(SDL_Renderer *renderer) {
     boolean hideControllerBox = mobileControllerBoxHidden();
     if (!hideControllerBox) {
         SDL_SetRenderDrawColor(renderer, 3, 6, 9, 245);
-        SDL_RenderFillRect(renderer, &layout.controlArea);
+        if (!layout.portrait && transientMessageVisible) {
+            /* The landscape rail owns the full-height side column, but the
+               message band spans the whole top of the screen.  Preserve a
+               hole for that band so the rail background cannot paint over the
+               left half of a centered message before the controls are drawn. */
+            int railTop = layout.controlArea.y;
+            int railBottom = layout.controlArea.y + layout.controlArea.h;
+            int holeTop = max(railTop, transientMessageRect.y);
+            int holeBottom = min(railBottom,
+                                 transientMessageRect.y + transientMessageRect.h);
+            if (holeTop > railTop) {
+                SDL_Rect upperRail = layout.controlArea;
+                upperRail.h = holeTop - railTop;
+                SDL_RenderFillRect(renderer, &upperRail);
+            }
+            if (holeBottom < railBottom) {
+                SDL_Rect lowerRail = layout.controlArea;
+                lowerRail.y = holeBottom;
+                lowerRail.h = railBottom - holeBottom;
+                SDL_RenderFillRect(renderer, &lowerRail);
+            }
+        } else {
+            SDL_RenderFillRect(renderer, &layout.controlArea);
+        }
 
         for (int i = 0; i < mobileCategoryCount; i++) {
         boolean active = i == activeCategory;
