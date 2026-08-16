@@ -62,6 +62,50 @@ static ScreenTile screenTiles[ROWS][COLS];  // buffer for the expected contents 
 static int baseTileWidth = -1;      // width (px) of tiles in the smallest texture (`Textures[0]`)
 static int baseTileHeight = -1;     // height (px) of tiles in the smallest texture (`Textures[0]`)
 
+int drawTileSprite(SDL_Renderer *renderer, int spriteIndex,
+                   SDL_Color foreground, const SDL_Rect *destination) {
+    if (!renderer || !destination || destination->w <= 0 || destination->h <= 0
+        || numTextures <= 0 || spriteIndex < 256
+        || spriteIndex >= TILE_ROWS * TILE_COLS) {
+        return 0;
+    }
+
+    /* `fontIndex` and ScreenTile::charIndex already use the source atlas
+       coordinate (256+ is the graphical half of the sheet).  Do not subtract
+       256 here: that would select a text glyph such as `6` instead of the
+       creature sprite in the corresponding lower atlas row. */
+    int tileRow = spriteIndex / TILE_COLS;
+    int tileColumn = spriteIndex % TILE_COLS;
+    if (tileEmpty[tileRow][tileColumn]
+        && !(tileRow == 21 && tileColumn == 1)) {
+        return 0;
+    }
+
+    int textureIndex = 0;
+    if (numTextures >= 4) {
+        textureIndex = (destination->w > baseTileWidth ? 1 : 0)
+            + (destination->h > baseTileHeight ? 2 : 0);
+    }
+    if (textureIndex >= numTextures || !Textures[textureIndex]) {
+        textureIndex = 0;
+    }
+
+    int tileWidth = baseTileWidth + (textureIndex == 1 || textureIndex == 3 ? 1 : 0);
+    int tileHeight = baseTileHeight + (textureIndex == 2 || textureIndex == 3 ? 1 : 0);
+    SDL_Rect source = {
+        tileWidth * tileColumn, tileHeight * tileRow, tileWidth, tileHeight
+    };
+    if (SDL_SetTextureColorMod(Textures[textureIndex], foreground.r,
+                               foreground.g, foreground.b) < 0) {
+        return 0;
+    }
+    if (SDL_SetTextureAlphaMod(Textures[textureIndex], foreground.a) < 0) {
+        return 0;
+    }
+    return SDL_RenderCopy(renderer, Textures[textureIndex], &source,
+                          destination) == 0;
+}
+
 
 int windowWidth = -1;               // the SDL window's width (in "screen units", not pixels)
 int windowHeight = -1;              // the SDL window's height (in "screen units", not pixels)

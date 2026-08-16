@@ -26,9 +26,12 @@ Saves, recordings, scores, keymaps, and screenshots stay in `files/user/`.
 
 The native adapter keeps Brogue's existing event contract: the portrait/landscape
 overlay emits movement, item, and system key events; taps in the game area emit
-canonical `MOUSE_UP` cells; Android Back emits Escape. Window insets and display
-cutouts are passed to the layout helper, and Android lifecycle/render-reset
-events cancel active touches and rebuild SDL renderer resources.
+canonical `MOUSE_UP` cells; Android Back emits Escape. The activity opts into
+edge-to-edge rendering with `LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS`. Visible system
+bar insets still protect the whole canvas, while display-cutout rectangles are
+passed separately so the landscape action rail can dock on the safe side without
+letterboxing the map. Android lifecycle/render-reset events cancel active touches
+and rebuild SDL renderer resources.
 
 ## Verification gates
 

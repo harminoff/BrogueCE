@@ -6,10 +6,16 @@
 #ifdef BROGUE_ANDROID
 #include <SDL.h>
 
-#define MOBILE_CATEGORY_COUNT 6
+#define MOBILE_CATEGORY_COUNT 8
+#define MOBILE_DEFAULT_CATEGORY_COUNT 6
 #define MOBILE_STATUS_KEY 0x1F
 #define MOBILE_ZOOM_KEY 0x1E
 #define MOBILE_SWAP_KEY 0x1D
+#define MOBILE_CONTROLLER_SETTINGS_KEY 0x1C
+#define MOBILE_LAYOUT_EDITOR_KEY 0x1B
+#define MOBILE_LAYOUT_RENAME_KEY 0x1A
+#define MOBILE_ENEMY_FEED_KEY 0x19
+#define MOBILE_CATEGORY_NAME_LENGTH 24
 
 /*
  * The mobile UI is deliberately a platform adapter.  It never calls into the
@@ -37,6 +43,11 @@ typedef struct mobileUiLayout {
 } mobileUiLayout;
 
 void mobileUiSetInsets(int left, int top, int right, int bottom);
+/* Display-cutout rectangles are kept separate from global system-bar insets.
+ * This lets the landscape console avoid a notch locally while the game map
+ * still uses the full edge-to-edge canvas.  Each rectangle is left, top,
+ * right, bottom in window coordinates. */
+void mobileUiSetCutouts(const int *rects, int rectCount);
 void mobileUiUpdateLayout(int width, int height);
 const mobileUiLayout *mobileUiGetLayout(void);
 const SDL_Rect *mobileUiGetMapWindow(void);
@@ -51,6 +62,8 @@ boolean mobileUiTextScreenActive(void);
 void mobileUiBeginTextPrompt(const char *title, const char *prompt, const char *input,
                              boolean numeric);
 void mobileUiUpdateTextPrompt(const char *input);
+void mobileUiGetPendingCategoryName(char *destination, short size);
+void mobileUiCompleteCategoryRename(const char *name);
 void mobileUiEndTextPrompt(void);
 boolean mobileUiTextPromptActive(void);
 boolean mobileUiNumericPromptActive(void);

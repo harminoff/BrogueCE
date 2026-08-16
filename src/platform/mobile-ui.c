@@ -7,10 +7,15 @@
 #include <stdio.h>
 #include <string.h>
 #include "GlobalsBase.h"
+#include "Globals.h"
 #include "platform.h"
+#include "tiles.h"
 
 static mobileUiLayout layout;
 static int insetLeft, insetTop, insetRight, insetBottom;
+#define MOBILE_MAX_CUTOUTS 4
+static SDL_Rect mobileCutouts[MOBILE_MAX_CUTOUTS];
+static int mobileCutoutCount;
 static int activeCategory;
 static boolean repeatActive;
 static char repeatKey;
@@ -40,6 +45,8 @@ static char textPromptTitle[64];
 static char textPromptBody[TEXT_MAX_LENGTH];
 static char textPromptInput[TEXT_MAX_LENGTH];
 static boolean inspectionMode;
+static boolean enemyFeedEnabled;
+static boolean enemyFeedLoaded;
 /* Monster descriptions can contain the same long-form combat explanation as
  * the desktop info panel.  Keep the complete text here; the renderer is
  * responsible for wrapping it into the available mobile surface. */
@@ -74,6 +81,10 @@ static char controllerDirectionKey;
 static char controllerPendingKey;
 static Sint16 controllerAxisX;
 static Sint16 controllerAxisY;
+static boolean controllerAxisPending;
+static Uint32 controllerAxisPendingAt;
+static boolean controllerZoomOutHeld;
+static boolean controllerZoomInHeld;
 static boolean controllerConfirmHeld;
 static boolean controllerMoveHoldActive;
 static Uint32 controllerConfirmAt;
@@ -82,8 +93,91 @@ static short controllerPadFocus = 4;
 static boolean controllerPadFocusArmed;
 static short controllerButtonFocus;
 static short controllerPromptFocus = 11;
+static boolean controllerMappedDispatch;
+
+/* Controller bindings are intentionally kept at the mobile adapter boundary.
+ * The game still receives the same canonical Brogue keys; only the physical
+ * SDL source used to produce those keys is configurable. */
+enum mobileControllerAction {
+    MOBILE_CONTROLLER_CONFIRM = 0,
+    MOBILE_CONTROLLER_BACK,
+    MOBILE_CONTROLLER_INVENTORY,
+    MOBILE_CONTROLLER_INSPECT,
+    MOBILE_CONTROLLER_PREVIOUS_CATEGORY,
+    MOBILE_CONTROLLER_NEXT_CATEGORY,
+    MOBILE_CONTROLLER_ZOOM_OUT,
+    MOBILE_CONTROLLER_ZOOM_IN,
+    MOBILE_CONTROLLER_ACTION_COUNT
+};
+
+enum mobileControllerBindingType {
+    MOBILE_CONTROLLER_BUTTON_BINDING = 0,
+    MOBILE_CONTROLLER_AXIS_BINDING = 1
+};
+
+typedef struct mobileControllerBinding {
+    Uint8 type;
+    Uint8 code;
+} mobileControllerBinding;
+
+static const char *mobileControllerActionLabels[MOBILE_CONTROLLER_ACTION_COUNT] = {
+    "CONFIRM", "BACK", "INVENTORY", "INSPECT",
+    "PREVIOUS TAB", "NEXT TAB", "ZOOM OUT", "ZOOM IN"
+};
+
+static const mobileControllerBinding mobileControllerDefaultBindings[
+    MOBILE_CONTROLLER_ACTION_COUNT] = {
+        { MOBILE_CONTROLLER_BUTTON_BINDING, SDL_CONTROLLER_BUTTON_A },
+        { MOBILE_CONTROLLER_BUTTON_BINDING, SDL_CONTROLLER_BUTTON_B },
+        { MOBILE_CONTROLLER_BUTTON_BINDING, SDL_CONTROLLER_BUTTON_X },
+        { MOBILE_CONTROLLER_BUTTON_BINDING, SDL_CONTROLLER_BUTTON_Y },
+        { MOBILE_CONTROLLER_BUTTON_BINDING, SDL_CONTROLLER_BUTTON_LEFTSHOULDER },
+        { MOBILE_CONTROLLER_BUTTON_BINDING, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER },
+        { MOBILE_CONTROLLER_AXIS_BINDING, SDL_CONTROLLER_AXIS_TRIGGERLEFT },
+        { MOBILE_CONTROLLER_AXIS_BINDING, SDL_CONTROLLER_AXIS_TRIGGERRIGHT }
+    };
+
+static mobileControllerBinding controllerBindings[MOBILE_CONTROLLER_ACTION_COUNT];
+static boolean controllerBindingsLoaded;
+static boolean controllerSettingsActive;
+static boolean controllerRemapWaiting;
+static short controllerRemapAction = -1;
+static brogueButton controllerSettingsButtons[MOBILE_CONTROLLER_ACTION_COUNT];
+
+enum mobileLayoutEditorMode {
+    MOBILE_LAYOUT_EDITOR_NONE = 0,
+    MOBILE_LAYOUT_EDITOR_ROOT,
+    MOBILE_LAYOUT_EDITOR_CATEGORY,
+    MOBILE_LAYOUT_EDITOR_ICONS,
+    MOBILE_LAYOUT_EDITOR_ACTIONS
+};
+
+static boolean mobileLayoutLoaded;
+static boolean layoutEditorActive;
+static short layoutEditorMode;
+static short layoutEditorCategory = -1;
+static short layoutEditorSlot = -1;
+static boolean layoutRenamePending;
+static brogueButton layoutEditorButtons[48];
+
+#define MOBILE_ICON_COUNT 6
+#define MOBILE_PAD_LABEL_LENGTH 24
+#define MOBILE_LAYOUT_CONFIG_FILE "brogue-mobile-layout.cfg"
+#define MOBILE_LAYOUT_MAGIC 0x4D424C31u
+
+static char categoryKeys[MOBILE_CATEGORY_COUNT][9];
+static char padLabels[MOBILE_CATEGORY_COUNT][9][MOBILE_PAD_LABEL_LENGTH];
+static char categoryShortLabels[MOBILE_CATEGORY_COUNT][MOBILE_CATEGORY_NAME_LENGTH];
+static Uint8 categoryIcons[MOBILE_CATEGORY_COUNT];
+static short mobileCategoryCount = MOBILE_DEFAULT_CATEGORY_COUNT;
+
+#define MOBILE_CONTROLLER_REMAP_HOTKEY 0x1000
+#define MOBILE_CONTROLLER_CONFIG_FILE "brogue-controller.cfg"
+#define MOBILE_ENEMY_FEED_CONFIG_FILE "brogue-enemy-feed.cfg"
 
 #define MOBILE_CONTROLLER_DEADZONE 9000
+#define MOBILE_CONTROLLER_AXIS_SETTLE 24
+#define MOBILE_CONTROLLER_TRIGGER_THRESHOLD 16000
 #define MOBILE_CONTROLLER_HOLD_DELAY 350
 #define MOBILE_CONTROLLER_REPEAT 85
 
@@ -92,14 +186,20 @@ static short controllerPromptFocus = 11;
 /* The Oryx tile sheet uses 128 x 232 pixel cells.  Keep the viewport math
    tied to that source aspect instead of a rounded visual estimate. */
 #define MOBILE_TILE_ASPECT (128.0f / 232.0f)
+#define MOBILE_FEED_ICON_MAGNIFICATION 1.65f
 
 /* Display -> Zoom cycles these values without changing the tile aspect. The
-   middle value preserves the current 1.25x presentation in both portrait and
-   landscape; keeping the setting shared prevents orientation changes from
-   silently resetting the player's chosen map scale. */
-static const float mobileZoomLevels[] = { 1.00f, 1.15f, 1.25f, 1.40f, 1.55f };
-static unsigned int mobileZoomIndex = 2;
+   1.25x entry remains the default presentation; 0.50x is deliberately low
+   enough to fit Brogue's complete 79 x 29 dungeon viewport at once when the
+   player wants a strategic overview. */
+static const float mobileZoomLevels[] = {
+    0.50f, 0.75f, 1.00f, 1.15f, 1.25f, 1.40f, 1.55f, 1.75f, 2.00f,
+    2.25f, 2.50f
+};
+static unsigned int mobileZoomIndex = 4;
 static boolean mobileLandscapeControllerLeft;
+static boolean mobileLandscapeControllerEffectiveLeft;
+static boolean mobileLandscapeControllerSideOverride;
 #define MOBILE_ZOOM_LEVEL_COUNT \
     (sizeof(mobileZoomLevels) / sizeof(mobileZoomLevels[0]))
 
@@ -110,10 +210,45 @@ static int wrappedTextLineCount(const char *source, const SDL_Rect *rect,
                                 boolean classicFont, int *scaleOut);
 static float mobileZoomFactor(void);
 static void mobileUiCycleZoom(void);
+static void mobileUiAdjustZoom(int delta);
 static void mobileUiToggleControllerSide(void);
+static void mobileUiToggleEnemyFeed(void);
+static void ensureEnemyFeedLoaded(void);
+static void saveEnemyFeed(void);
 static void setKeyEvent(rogueEvent *event, long key);
 static void setUiConsumedEvent(rogueEvent *event);
 static boolean mobileUiControllerModalActive(void);
+static boolean controllerSettingsPresentation(void);
+static void ensureControllerBindingsLoaded(void);
+static void saveControllerBindings(void);
+static void refreshControllerSettingsButtons(void);
+static void beginControllerSettings(void);
+static void endControllerSettings(void);
+static void beginControllerRemap(short action);
+static void cancelControllerRemap(void);
+static const char *controllerBindingLabel(const mobileControllerBinding *binding);
+static int controllerActionForButton(Uint8 button);
+static int controllerActionForAxis(Uint8 axis);
+static Uint8 controllerCanonicalButton(int action);
+static boolean controllerHandleRemapEvent(const SDL_Event *source, rogueEvent *event);
+static boolean controllerHandleButton(Uint8 button, boolean down, rogueEvent *event);
+static boolean controllerDispatchMappedAction(int action, boolean down,
+                                              rogueEvent *event);
+static boolean layoutEditorPresentation(void);
+static void ensureMobileLayoutLoaded(void);
+static void saveMobileLayout(void);
+static void refreshLayoutEditor(void);
+static void beginLayoutEditorRoot(void);
+static void beginLayoutEditorCategory(short category);
+static void beginLayoutEditorIcons(void);
+static void beginLayoutEditorActions(short slot);
+static void endLayoutEditor(void);
+static boolean layoutEditorBack(void);
+static void beginCategoryRename(void);
+static void copyMobileCategoryDefaults(void);
+static void clearLayoutEditorButtons(void);
+static boolean mobileCategoryIsMovement(int category);
+static int mobileMovementCategoryIndex(void);
 static char controllerDirectionKeyForVector(int dx, int dy);
 static boolean controllerAxisDirection(Sint16 rawX, Sint16 rawY,
                                        int *dx, int *dy);
@@ -147,11 +282,13 @@ static boolean messageArchivePresentation(void) {
 }
 
 static boolean buttonListHasCancel(void) {
-    return inventoryPresentation() || itemDetailsPresentation();
+    return inventoryPresentation() || itemDetailsPresentation()
+        || controllerSettingsPresentation() || layoutEditorPresentation();
 }
 
 static const char *buttonListCancelLabel(void) {
     if (itemDetailsPresentation()) return "BACK";
+    if (controllerSettingsPresentation() || layoutEditorPresentation()) return "BACK";
     return strstr(buttonListBody, "Choose an item") ? "CANCEL" : "CLOSE";
 }
 
@@ -182,10 +319,222 @@ static boolean isYesNoList(brogueButton *buttons, short buttonCount) {
     return strstr(first, "YES") && strstr(second, "NO");
 }
 
+static boolean controllerSettingsPresentation(void) {
+    return controllerSettingsActive && buttonListActive
+        && (strcmp(buttonListTitle, "CONTROLLER") == 0
+            || strcmp(buttonListTitle, "REMAP CONTROL") == 0);
+}
+
+static const char *controllerBindingLabel(const mobileControllerBinding *binding) {
+    static char label[24];
+    if (!binding || binding->code == 0xFF) return "UNASSIGNED";
+    if (binding->type == MOBILE_CONTROLLER_AXIS_BINDING) {
+        if (binding->code == SDL_CONTROLLER_AXIS_TRIGGERLEFT) return "L2";
+        if (binding->code == SDL_CONTROLLER_AXIS_TRIGGERRIGHT) return "R2";
+        return "TRIGGER";
+    }
+    switch ((SDL_GameControllerButton)binding->code) {
+        case SDL_CONTROLLER_BUTTON_A: return "A";
+        case SDL_CONTROLLER_BUTTON_B: return "B";
+        case SDL_CONTROLLER_BUTTON_X: return "X";
+        case SDL_CONTROLLER_BUTTON_Y: return "Y";
+        case SDL_CONTROLLER_BUTTON_BACK: return "BACK";
+        case SDL_CONTROLLER_BUTTON_GUIDE: return "GUIDE";
+        case SDL_CONTROLLER_BUTTON_LEFTSHOULDER: return "L1";
+        case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: return "R1";
+        case SDL_CONTROLLER_BUTTON_LEFTSTICK: return "L-STICK";
+        case SDL_CONTROLLER_BUTTON_RIGHTSTICK: return "R-STICK";
+        case SDL_CONTROLLER_BUTTON_DPAD_UP: return "D-UP";
+        case SDL_CONTROLLER_BUTTON_DPAD_DOWN: return "D-DOWN";
+        case SDL_CONTROLLER_BUTTON_DPAD_LEFT: return "D-LEFT";
+        case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: return "D-RIGHT";
+        default:
+            snprintf(label, sizeof(label), "BUTTON %u", (unsigned)binding->code);
+            return label;
+    }
+}
+
+static void ensureControllerBindingsLoaded(void) {
+    if (controllerBindingsLoaded) return;
+    memcpy(controllerBindings, mobileControllerDefaultBindings,
+           sizeof(controllerBindings));
+    FILE *file = fopen(MOBILE_CONTROLLER_CONFIG_FILE, "r");
+    if (file) {
+        for (int i = 0; i < MOBILE_CONTROLLER_ACTION_COUNT; i++) {
+            unsigned int type = 0, code = 0;
+            if (fscanf(file, "%u %u", &type, &code) != 2) break;
+            if (type <= MOBILE_CONTROLLER_AXIS_BINDING && code <= 0xFF) {
+                controllerBindings[i].type = (Uint8)type;
+                controllerBindings[i].code = (Uint8)code;
+            }
+        }
+        fclose(file);
+    }
+    controllerBindingsLoaded = true;
+}
+
+static void saveControllerBindings(void) {
+    FILE *file = fopen(MOBILE_CONTROLLER_CONFIG_FILE, "w");
+    if (!file) return;
+    for (int i = 0; i < MOBILE_CONTROLLER_ACTION_COUNT; i++) {
+        fprintf(file, "%u %u\n", (unsigned)controllerBindings[i].type,
+                (unsigned)controllerBindings[i].code);
+    }
+    fclose(file);
+}
+
+static void refreshControllerSettingsButtons(void) {
+    ensureControllerBindingsLoaded();
+    memset(controllerSettingsButtons, 0, sizeof(controllerSettingsButtons));
+    for (int i = 0; i < MOBILE_CONTROLLER_ACTION_COUNT; i++) {
+        snprintf(controllerSettingsButtons[i].text,
+                 sizeof(controllerSettingsButtons[i].text), "%s  [%s]",
+                 mobileControllerActionLabels[i],
+                 controllerBindingLabel(&controllerBindings[i]));
+        controllerSettingsButtons[i].hotkey[0] = MOBILE_CONTROLLER_REMAP_HOTKEY + i;
+        controllerSettingsButtons[i].flags = B_DRAW | B_ENABLED | B_GRADIENT
+            | B_HOVER_ENABLED | B_KEYPRESS_HIGHLIGHT;
+        controllerSettingsButtons[i].opacity = 100;
+    }
+}
+
+static void beginControllerSettings(void) {
+    ensureControllerBindingsLoaded();
+    refreshControllerSettingsButtons();
+    controllerSettingsActive = true;
+    controllerRemapWaiting = false;
+    controllerRemapAction = -1;
+    mobileUiSetNextButtonListContext(
+        "CONTROLLER",
+        "Select a control to remap.\nPress GUIDE or touch BACK to close.");
+    mobileUiBeginButtonList(controllerSettingsButtons,
+                            MOBILE_CONTROLLER_ACTION_COUNT);
+}
+
+static void endControllerSettings(void) {
+    controllerRemapWaiting = false;
+    controllerRemapAction = -1;
+    controllerSettingsActive = false;
+    mobileUiEndButtonList();
+}
+
+static void beginControllerRemap(short action) {
+    if (action < 0 || action >= MOBILE_CONTROLLER_ACTION_COUNT) return;
+    controllerRemapAction = action;
+    controllerRemapWaiting = true;
+    char body[TEXT_MAX_LENGTH];
+    snprintf(body, sizeof(body), "Remapping %s [%s].\nPress the controller button or trigger to assign it.\nGUIDE or touch BACK cancels.",
+             mobileControllerActionLabels[action],
+             controllerBindingLabel(&controllerBindings[action]));
+    mobileUiSetButtonListContext("REMAP CONTROL", body);
+}
+
+static void cancelControllerRemap(void) {
+    controllerRemapWaiting = false;
+    controllerRemapAction = -1;
+    mobileUiSetButtonListContext(
+        "CONTROLLER",
+        "Select a control to remap.\nPress GUIDE or touch BACK to close.");
+}
+
+static void assignControllerBinding(Uint8 type, Uint8 code) {
+    if (controllerRemapAction < 0
+        || controllerRemapAction >= MOBILE_CONTROLLER_ACTION_COUNT) return;
+    ensureControllerBindingsLoaded();
+    for (int i = 0; i < MOBILE_CONTROLLER_ACTION_COUNT; i++) {
+        if (i != controllerRemapAction
+            && controllerBindings[i].type == type
+            && controllerBindings[i].code == code) {
+            controllerBindings[i].code = 0xFF;
+        }
+    }
+    controllerBindings[controllerRemapAction].type = type;
+    controllerBindings[controllerRemapAction].code = code;
+    saveControllerBindings();
+    controllerRemapWaiting = false;
+    controllerRemapAction = -1;
+    refreshControllerSettingsButtons();
+    mobileUiSetButtonListContext(
+        "CONTROLLER",
+        "Control saved. Select another control to remap.\nPress BACK or GUIDE to close.");
+}
+
+static int controllerActionForButton(Uint8 button) {
+    ensureControllerBindingsLoaded();
+    for (int i = 0; i < MOBILE_CONTROLLER_ACTION_COUNT; i++) {
+        if (controllerBindings[i].type == MOBILE_CONTROLLER_BUTTON_BINDING
+            && controllerBindings[i].code == button) return i;
+    }
+    return -1;
+}
+
+static int controllerActionForAxis(Uint8 axis) {
+    ensureControllerBindingsLoaded();
+    for (int i = 0; i < MOBILE_CONTROLLER_ACTION_COUNT; i++) {
+        if (controllerBindings[i].type == MOBILE_CONTROLLER_AXIS_BINDING
+            && controllerBindings[i].code == axis) return i;
+    }
+    return -1;
+}
+
+static Uint8 controllerCanonicalButton(int action) {
+    switch (action) {
+        case MOBILE_CONTROLLER_CONFIRM: return SDL_CONTROLLER_BUTTON_A;
+        case MOBILE_CONTROLLER_BACK: return SDL_CONTROLLER_BUTTON_B;
+        case MOBILE_CONTROLLER_INVENTORY: return SDL_CONTROLLER_BUTTON_X;
+        case MOBILE_CONTROLLER_INSPECT: return SDL_CONTROLLER_BUTTON_Y;
+        case MOBILE_CONTROLLER_PREVIOUS_CATEGORY:
+            return SDL_CONTROLLER_BUTTON_LEFTSHOULDER;
+        case MOBILE_CONTROLLER_NEXT_CATEGORY:
+            return SDL_CONTROLLER_BUTTON_RIGHTSHOULDER;
+        default: return SDL_CONTROLLER_BUTTON_INVALID;
+    }
+}
+
+static boolean controllerButtonCanBeUnmapped(Uint8 button) {
+    return button == SDL_CONTROLLER_BUTTON_A
+        || button == SDL_CONTROLLER_BUTTON_B
+        || button == SDL_CONTROLLER_BUTTON_X
+        || button == SDL_CONTROLLER_BUTTON_Y
+        || button == SDL_CONTROLLER_BUTTON_LEFTSHOULDER
+        || button == SDL_CONTROLLER_BUTTON_RIGHTSHOULDER
+        || button == SDL_CONTROLLER_BUTTON_BACK
+        || button == SDL_CONTROLLER_BUTTON_GUIDE;
+}
+
+static boolean controllerHandleRemapEvent(const SDL_Event *source, rogueEvent *event) {
+    if (!controllerSettingsActive || !controllerRemapWaiting || !source) return false;
+    if (source->type == SDL_CONTROLLERBUTTONDOWN) {
+        Uint8 button = source->cbutton.button;
+        if (button == SDL_CONTROLLER_BUTTON_GUIDE) {
+            cancelControllerRemap();
+        } else {
+            assignControllerBinding(MOBILE_CONTROLLER_BUTTON_BINDING, button);
+        }
+        setUiConsumedEvent(event);
+        return true;
+    }
+    if (source->type == SDL_CONTROLLERAXISMOTION
+        && (source->caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT
+            || source->caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT)
+        && source->caxis.value >= MOBILE_CONTROLLER_TRIGGER_THRESHOLD) {
+        assignControllerBinding(MOBILE_CONTROLLER_AXIS_BINDING,
+                                source->caxis.axis);
+        setUiConsumedEvent(event);
+        return true;
+    }
+    if (source->type == SDL_CONTROLLERBUTTONUP
+        || source->type == SDL_CONTROLLERAXISMOTION) {
+        setUiConsumedEvent(event);
+        return true;
+    }
+    return false;
+}
+
 /* Six focused groups mirror IVAN's thumb-friendly side rails while keeping
  * every command on Brogue's existing keyboard/event path. Zeroes are
  * intentional disabled cells; they provide spacing without inventing input. */
-static const char categoryKeys[MOBILE_CATEGORY_COUNT][9] = {
+static const char defaultCategoryKeys[MOBILE_DEFAULT_CATEGORY_COUNT][9] = {
     {
         UPLEFT_KEY, UP_KEY, UPRIGHT_KEY,
         LEFT_KEY, REST_KEY, RIGHT_KEY,
@@ -213,23 +562,478 @@ static const char categoryKeys[MOBILE_CATEGORY_COUNT][9] = {
     },
     {
         RELABEL_KEY, CREATE_ITEM_MONSTER_KEY, 0,
-        MOBILE_SWAP_KEY, SAVE_GAME_KEY, 0,
-        0, 0, QUIT_KEY
+        MOBILE_SWAP_KEY, SAVE_GAME_KEY, MOBILE_ENEMY_FEED_KEY,
+        MOBILE_CONTROLLER_SETTINGS_KEY, MOBILE_LAYOUT_EDITOR_KEY, QUIT_KEY
     }
 };
 
-static const char *categoryShortLabels[MOBILE_CATEGORY_COUNT] = {
+static const char *defaultCategoryShortLabels[MOBILE_DEFAULT_CATEGORY_COUNT] = {
     "Move", "Explore", "Items", "Info", "Display", "System"
 };
 
-static const char *padLabels[MOBILE_CATEGORY_COUNT][9] = {
+static const char *defaultPadLabels[MOBILE_DEFAULT_CATEGORY_COUNT][9] = {
     { "NW", "Up", "NE", "Left", "Wait", "Right", "SW", "Down", "SE" },
     { "Inspect", "Search", "Wait", "Rest", "Up", "Down", "Messages", "Autoplay", "Auto" },
     { "Inv", "Apply", "Equip", "Remove", "Throw", "Drop", "Rethrow", "Call", "Swap" },
     { "Status", "Discover", "Feats", "", "Help", "", "", "", "" },
     { "Colors", "Stealth", "Graphics", "Zoom", "", "", "", "", "" },
-    { "Relabel", "Create", "", "Swap", "Save", "", "", "", "Quit" }
+    { "Relabel", "Create", "", "Swap", "Save", "Feed", "Controls", "Layout", "Quit" }
 };
+
+typedef struct mobileActionDefinition {
+    char key;
+    const char *label;
+} mobileActionDefinition;
+
+static const mobileActionDefinition mobileActionDefinitions[] = {
+    { UPLEFT_KEY, "NW" }, { UP_KEY, "Up" }, { UPRIGHT_KEY, "NE" },
+    { LEFT_KEY, "Left" }, { REST_KEY, "Wait" }, { RIGHT_KEY, "Right" },
+    { DOWNLEFT_KEY, "SW" }, { DOWN_KEY, "Down" }, { DOWNRIGHT_KEY, "SE" },
+    { RETURN_KEY, "Inspect" }, { SEARCH_KEY, "Search" },
+    { AUTO_REST_KEY, "Rest" }, { ASCEND_KEY, "Up Stairs" },
+    { DESCEND_KEY, "Down Stairs" }, { MESSAGE_ARCHIVE_KEY, "Messages" },
+    { AUTOPLAY_KEY, "Autoplay" }, { EXPLORE_KEY, "Explore" },
+    { INVENTORY_KEY, "Inventory" }, { APPLY_KEY, "Apply" },
+    { EQUIP_KEY, "Equip" }, { UNEQUIP_KEY, "Remove" },
+    { THROW_KEY, "Throw" }, { DROP_KEY, "Drop" },
+    { RETHROW_KEY, "Rethrow" }, { CALL_KEY, "Call" },
+    { SWAP_KEY, "Swap" }, { MOBILE_STATUS_KEY, "Status" },
+    { DISCOVERIES_KEY, "Discoveries" }, { FEATS_KEY, "Feats" },
+    { BROGUE_HELP_KEY, "Help" }, { TRUE_COLORS_KEY, "Colors" },
+    { STEALTH_RANGE_KEY, "Stealth" }, { GRAPHICS_KEY, "Graphics" },
+    { MOBILE_ZOOM_KEY, "Zoom" }, { RELABEL_KEY, "Relabel" },
+    { CREATE_ITEM_MONSTER_KEY, "Create" }, { MOBILE_SWAP_KEY, "Side" },
+    { SAVE_GAME_KEY, "Save" }, { QUIT_KEY, "Quit" },
+    { MOBILE_CONTROLLER_SETTINGS_KEY, "Controls" },
+    { MOBILE_LAYOUT_EDITOR_KEY, "Layout" },
+    { MOBILE_ENEMY_FEED_KEY, "Enemy Feed" }
+};
+
+#define MOBILE_ACTION_COUNT \
+    (sizeof(mobileActionDefinitions) / sizeof(mobileActionDefinitions[0]))
+#define MOBILE_LAYOUT_ROOT_NEW_HOTKEY 0x1100
+#define MOBILE_LAYOUT_ROOT_CATEGORY_HOTKEY 0x1110
+#define MOBILE_LAYOUT_ROOT_RESET_HOTKEY 0x1120
+#define MOBILE_LAYOUT_CATEGORY_RENAME_HOTKEY 0x1130
+#define MOBILE_LAYOUT_CATEGORY_ICON_HOTKEY 0x1131
+#define MOBILE_LAYOUT_CATEGORY_LEFT_HOTKEY 0x1132
+#define MOBILE_LAYOUT_CATEGORY_RIGHT_HOTKEY 0x1133
+#define MOBILE_LAYOUT_CATEGORY_DELETE_HOTKEY 0x1134
+#define MOBILE_LAYOUT_CATEGORY_SLOT_HOTKEY 0x1140
+#define MOBILE_LAYOUT_ICON_HOTKEY 0x1160
+#define MOBILE_LAYOUT_ACTION_EMPTY_HOTKEY 0x1170
+#define MOBILE_LAYOUT_ACTION_ASSIGN_HOTKEY 0x1180
+#define MOBILE_LAYOUT_ACTION_UP_HOTKEY 0x11C0
+#define MOBILE_LAYOUT_ACTION_DOWN_HOTKEY 0x11C1
+
+static const char *mobileIconNames[MOBILE_ICON_COUNT] = {
+    "D-PAD", "SEARCH", "ITEMS", "INFO", "DISPLAY", "SYSTEM"
+};
+
+static boolean layoutEditorPresentation(void) {
+    return layoutEditorActive && buttonListActive;
+}
+
+static void clearLayoutEditorButtons(void) {
+    memset(layoutEditorButtons, 0, sizeof(layoutEditorButtons));
+}
+
+static void copyMobileCategoryDefaults(void) {
+    memset(categoryKeys, 0, sizeof(categoryKeys));
+    memset(padLabels, 0, sizeof(padLabels));
+    memset(categoryShortLabels, 0, sizeof(categoryShortLabels));
+    memset(categoryIcons, 0, sizeof(categoryIcons));
+    mobileCategoryCount = MOBILE_DEFAULT_CATEGORY_COUNT;
+    for (int category = 0; category < MOBILE_DEFAULT_CATEGORY_COUNT; category++) {
+        memcpy(categoryKeys[category], defaultCategoryKeys[category], 9);
+        snprintf(categoryShortLabels[category], MOBILE_CATEGORY_NAME_LENGTH, "%s",
+                 defaultCategoryShortLabels[category]);
+        categoryIcons[category] = (Uint8)category;
+        for (int slot = 0; slot < 9; slot++) {
+            snprintf(padLabels[category][slot], MOBILE_PAD_LABEL_LENGTH, "%s",
+                     defaultPadLabels[category][slot]);
+        }
+    }
+    activeCategory = clampInt(activeCategory, 0, mobileCategoryCount - 1);
+}
+
+static boolean mobileLayoutDataValid(void) {
+    if (mobileCategoryCount < 1 || mobileCategoryCount > MOBILE_CATEGORY_COUNT) return false;
+    for (int category = 0; category < mobileCategoryCount; category++) {
+        if (!categoryShortLabels[category][0] || categoryIcons[category] >= MOBILE_ICON_COUNT) {
+            return false;
+        }
+        categoryShortLabels[category][MOBILE_CATEGORY_NAME_LENGTH - 1] = '\0';
+        for (int slot = 0; slot < 9; slot++) {
+            padLabels[category][slot][MOBILE_PAD_LABEL_LENGTH - 1] = '\0';
+        }
+    }
+    return true;
+}
+
+static void ensureMobileLayoutLoaded(void) {
+    if (mobileLayoutLoaded) return;
+    copyMobileCategoryDefaults();
+    boolean migrateEnemyFeed = false;
+    FILE *file = fopen(MOBILE_LAYOUT_CONFIG_FILE, "rb");
+    if (file) {
+        unsigned int magic = 0;
+        unsigned short count = 0;
+        boolean valid = fread(&magic, sizeof(magic), 1, file) == 1
+            && fread(&count, sizeof(count), 1, file) == 1;
+        if (valid) {
+            mobileCategoryCount = (short)count;
+            valid = fread(categoryShortLabels, sizeof(categoryShortLabels), 1, file) == 1
+                && fread(categoryIcons, sizeof(categoryIcons), 1, file) == 1
+                && fread(categoryKeys, sizeof(categoryKeys), 1, file) == 1
+                && fread(padLabels, sizeof(padLabels), 1, file) == 1
+                && magic == MOBILE_LAYOUT_MAGIC && mobileLayoutDataValid();
+        }
+        fclose(file);
+        if (!valid) copyMobileCategoryDefaults();
+    }
+    /* Layout files created before Enemy Feed existed have an unused System
+       slot in the default arrangement. Add the new toggle there without
+       disturbing a deliberately customized category. */
+    if (mobileCategoryCount > 5
+        && strcmp(categoryShortLabels[5], "System") == 0
+        && categoryKeys[5][5] == 0) {
+        categoryKeys[5][5] = MOBILE_ENEMY_FEED_KEY;
+        snprintf(padLabels[5][5], MOBILE_PAD_LABEL_LENGTH, "Feed");
+        migrateEnemyFeed = true;
+    }
+    activeCategory = clampInt(activeCategory, 0, mobileCategoryCount - 1);
+    mobileLayoutLoaded = true;
+    if (migrateEnemyFeed) saveMobileLayout();
+}
+
+static void saveMobileLayout(void) {
+    ensureMobileLayoutLoaded();
+    FILE *file = fopen(MOBILE_LAYOUT_CONFIG_FILE, "wb");
+    if (!file) return;
+    unsigned int magic = MOBILE_LAYOUT_MAGIC;
+    unsigned short count = (unsigned short)mobileCategoryCount;
+    fwrite(&magic, sizeof(magic), 1, file);
+    fwrite(&count, sizeof(count), 1, file);
+    fwrite(categoryShortLabels, sizeof(categoryShortLabels), 1, file);
+    fwrite(categoryIcons, sizeof(categoryIcons), 1, file);
+    fwrite(categoryKeys, sizeof(categoryKeys), 1, file);
+    fwrite(padLabels, sizeof(padLabels), 1, file);
+    fclose(file);
+}
+
+static void layoutEditorSetButton(short index, const char *label, long hotkey) {
+    if (index < 0 || index >= (short)(sizeof(layoutEditorButtons)
+                                      / sizeof(layoutEditorButtons[0]))) return;
+    snprintf(layoutEditorButtons[index].text,
+             sizeof(layoutEditorButtons[index].text), "%s", label ? label : "");
+    layoutEditorButtons[index].hotkey[0] = hotkey;
+    layoutEditorButtons[index].flags = B_DRAW | B_ENABLED | B_GRADIENT
+        | B_HOVER_ENABLED | B_KEYPRESS_HIGHLIGHT;
+    layoutEditorButtons[index].opacity = 100;
+}
+
+static void layoutEditorOpenList(const char *title, const char *body, short count) {
+    mobileUiSetNextButtonListContext(title, body);
+    mobileUiBeginButtonList(layoutEditorButtons, count);
+}
+
+static void refreshLayoutEditor(void) {
+    ensureMobileLayoutLoaded();
+    clearLayoutEditorButtons();
+    if (layoutEditorMode == MOBILE_LAYOUT_EDITOR_ROOT) {
+        char label[BUTTON_TEXT_SIZE];
+        layoutEditorSetButton(0, "NEW CATEGORY", MOBILE_LAYOUT_ROOT_NEW_HOTKEY);
+        for (int category = 0; category < mobileCategoryCount; category++) {
+            snprintf(label, sizeof(label), "EDIT %s  [%s]",
+                     categoryShortLabels[category], mobileIconNames[categoryIcons[category]]);
+            layoutEditorSetButton((short)(category + 1), label,
+                                  MOBILE_LAYOUT_ROOT_CATEGORY_HOTKEY + category);
+        }
+        layoutEditorSetButton((short)(mobileCategoryCount + 1), "RESET DEFAULTS",
+                              MOBILE_LAYOUT_ROOT_RESET_HOTKEY);
+        layoutEditorOpenList(
+            "BUTTON LAYOUT",
+            "Create categories and choose which actions appear in each button box.\nSelect a category to edit its name, icon, order, and slots.",
+            (short)(mobileCategoryCount + 2));
+    } else if (layoutEditorMode == MOBILE_LAYOUT_EDITOR_CATEGORY) {
+        char label[BUTTON_TEXT_SIZE];
+        layoutEditorSetButton(0, "RENAME", MOBILE_LAYOUT_CATEGORY_RENAME_HOTKEY);
+        snprintf(label, sizeof(label), "ICON: %s",
+                 mobileIconNames[categoryIcons[layoutEditorCategory]]);
+        layoutEditorSetButton(1, label, MOBILE_LAYOUT_CATEGORY_ICON_HOTKEY);
+        layoutEditorSetButton(2, "MOVE CATEGORY LEFT", MOBILE_LAYOUT_CATEGORY_LEFT_HOTKEY);
+        layoutEditorSetButton(3, "MOVE CATEGORY RIGHT", MOBILE_LAYOUT_CATEGORY_RIGHT_HOTKEY);
+        layoutEditorSetButton(4, "DELETE CATEGORY", MOBILE_LAYOUT_CATEGORY_DELETE_HOTKEY);
+        for (int slot = 0; slot < 9; slot++) {
+            if (categoryKeys[layoutEditorCategory][slot]) {
+                snprintf(label, sizeof(label), "SLOT %d  %s",
+                         slot + 1, padLabels[layoutEditorCategory][slot]);
+            } else {
+                snprintf(label, sizeof(label), "SLOT %d  [EMPTY]", slot + 1);
+            }
+            layoutEditorSetButton((short)(5 + slot), label,
+                                  MOBILE_LAYOUT_CATEGORY_SLOT_HOTKEY + slot);
+        }
+        char body[TEXT_MAX_LENGTH];
+        snprintf(body, sizeof(body), "%s\nChoose an icon, reorder the category, or edit a slot.",
+                 categoryShortLabels[layoutEditorCategory]);
+        layoutEditorOpenList(categoryShortLabels[layoutEditorCategory], body, 14);
+    } else if (layoutEditorMode == MOBILE_LAYOUT_EDITOR_ICONS) {
+        for (int icon = 0; icon < MOBILE_ICON_COUNT; icon++) {
+            char label[BUTTON_TEXT_SIZE];
+            snprintf(label, sizeof(label), "%s%s", mobileIconNames[icon],
+                     categoryIcons[layoutEditorCategory] == icon ? "  [CURRENT]" : "");
+            layoutEditorSetButton((short)icon, label, MOBILE_LAYOUT_ICON_HOTKEY + icon);
+        }
+        layoutEditorOpenList("CHOOSE ICON", "Select the icon shown on the category tab.", MOBILE_ICON_COUNT);
+    } else if (layoutEditorMode == MOBILE_LAYOUT_EDITOR_ACTIONS) {
+        layoutEditorSetButton(0, "EMPTY", MOBILE_LAYOUT_ACTION_EMPTY_HOTKEY);
+        for (int action = 0; action < (int)MOBILE_ACTION_COUNT; action++) {
+            layoutEditorSetButton((short)(action + 1), mobileActionDefinitions[action].label,
+                                  MOBILE_LAYOUT_ACTION_ASSIGN_HOTKEY + action);
+        }
+        layoutEditorSetButton((short)(MOBILE_ACTION_COUNT + 1), "MOVE SLOT UP",
+                              MOBILE_LAYOUT_ACTION_UP_HOTKEY);
+        layoutEditorSetButton((short)(MOBILE_ACTION_COUNT + 2), "MOVE SLOT DOWN",
+                              MOBILE_LAYOUT_ACTION_DOWN_HOTKEY);
+        char body[TEXT_MAX_LENGTH];
+        snprintf(body, sizeof(body), "Editing slot %d in %s.\nChoose an action or move this slot.",
+                 layoutEditorSlot + 1, categoryShortLabels[layoutEditorCategory]);
+        layoutEditorOpenList("CHOOSE ACTION", body,
+                             (short)(MOBILE_ACTION_COUNT + 3));
+    }
+}
+
+static void beginLayoutEditorRoot(void) {
+    ensureMobileLayoutLoaded();
+    layoutEditorActive = true;
+    layoutEditorMode = MOBILE_LAYOUT_EDITOR_ROOT;
+    layoutEditorCategory = -1;
+    layoutEditorSlot = -1;
+    refreshLayoutEditor();
+}
+
+static void beginLayoutEditorCategory(short category) {
+    ensureMobileLayoutLoaded();
+    layoutEditorActive = true;
+    layoutEditorMode = MOBILE_LAYOUT_EDITOR_CATEGORY;
+    layoutEditorCategory = (short)clampInt(category, 0, mobileCategoryCount - 1);
+    layoutEditorSlot = -1;
+    refreshLayoutEditor();
+}
+
+static void beginLayoutEditorIcons(void) {
+    layoutEditorMode = MOBILE_LAYOUT_EDITOR_ICONS;
+    refreshLayoutEditor();
+}
+
+static void beginLayoutEditorActions(short slot) {
+    layoutEditorMode = MOBILE_LAYOUT_EDITOR_ACTIONS;
+    layoutEditorSlot = (short)clampInt(slot, 0, 8);
+    refreshLayoutEditor();
+}
+
+static void endLayoutEditor(void) {
+    layoutRenamePending = false;
+    layoutEditorActive = false;
+    layoutEditorMode = MOBILE_LAYOUT_EDITOR_NONE;
+    layoutEditorCategory = -1;
+    layoutEditorSlot = -1;
+    mobileUiEndButtonList();
+}
+
+static boolean layoutEditorBack(void) {
+    if (!layoutEditorActive) return false;
+    if (layoutEditorMode == MOBILE_LAYOUT_EDITOR_ROOT) {
+        endLayoutEditor();
+    } else if (layoutEditorMode == MOBILE_LAYOUT_EDITOR_CATEGORY) {
+        beginLayoutEditorRoot();
+    } else {
+        beginLayoutEditorCategory(layoutEditorCategory);
+    }
+    return true;
+}
+
+static void beginCategoryRename(void) {
+    layoutRenamePending = true;
+}
+
+void mobileUiGetPendingCategoryName(char *destination, short size) {
+    ensureMobileLayoutLoaded();
+    if (!destination || size <= 0) return;
+    if (!layoutRenamePending || layoutEditorCategory < 0
+        || layoutEditorCategory >= mobileCategoryCount) {
+        destination[0] = '\0';
+        return;
+    }
+    snprintf(destination, (size_t)size, "%s", categoryShortLabels[layoutEditorCategory]);
+}
+
+void mobileUiCompleteCategoryRename(const char *name) {
+    ensureMobileLayoutLoaded();
+    if (layoutRenamePending && name && name[0] && layoutEditorCategory >= 0
+        && layoutEditorCategory < mobileCategoryCount) {
+        snprintf(categoryShortLabels[layoutEditorCategory], MOBILE_CATEGORY_NAME_LENGTH,
+                 "%s", name);
+        saveMobileLayout();
+    }
+    layoutRenamePending = false;
+    if (layoutEditorActive) beginLayoutEditorCategory(layoutEditorCategory);
+}
+
+static void swapMobileCategories(short first, short second) {
+    if (first < 0 || second < 0 || first >= mobileCategoryCount
+        || second >= mobileCategoryCount) return;
+    char keyTemp[9];
+    char labelTemp[MOBILE_PAD_LABEL_LENGTH];
+    char nameTemp[MOBILE_CATEGORY_NAME_LENGTH];
+    Uint8 iconTemp = categoryIcons[first];
+    memcpy(keyTemp, categoryKeys[first], sizeof(keyTemp));
+    memcpy(categoryKeys[first], categoryKeys[second], sizeof(keyTemp));
+    memcpy(categoryKeys[second], keyTemp, sizeof(keyTemp));
+        for (int slot = 0; slot < 9; slot++) {
+        memcpy(labelTemp, padLabels[first][slot], sizeof(labelTemp));
+        memcpy(padLabels[first][slot], padLabels[second][slot], sizeof(labelTemp));
+        memcpy(padLabels[second][slot], labelTemp, sizeof(labelTemp));
+    }
+    memcpy(nameTemp, categoryShortLabels[first], sizeof(nameTemp));
+    memcpy(categoryShortLabels[first], categoryShortLabels[second], sizeof(nameTemp));
+    memcpy(categoryShortLabels[second], nameTemp, sizeof(nameTemp));
+    categoryIcons[first] = categoryIcons[second];
+    categoryIcons[second] = iconTemp;
+    if (activeCategory == first) activeCategory = second;
+    else if (activeCategory == second) activeCategory = first;
+    saveMobileLayout();
+}
+
+static void swapMobileSlots(short first, short second) {
+    if (first < 0 || second < 0 || first > 8 || second > 8) return;
+    char keyTemp = categoryKeys[layoutEditorCategory][first];
+    char labelTemp[MOBILE_PAD_LABEL_LENGTH];
+    categoryKeys[layoutEditorCategory][first] = categoryKeys[layoutEditorCategory][second];
+    categoryKeys[layoutEditorCategory][second] = keyTemp;
+    memcpy(labelTemp, padLabels[layoutEditorCategory][first], sizeof(labelTemp));
+    memcpy(padLabels[layoutEditorCategory][first], padLabels[layoutEditorCategory][second], sizeof(labelTemp));
+    memcpy(padLabels[layoutEditorCategory][second], labelTemp, sizeof(labelTemp));
+    saveMobileLayout();
+}
+
+static void initializeMobileCategory(short category) {
+    if (category < 0 || category >= MOBILE_CATEGORY_COUNT) return;
+    memset(categoryKeys[category], 0, sizeof(categoryKeys[category]));
+    memset(padLabels[category], 0, sizeof(padLabels[category]));
+    snprintf(categoryShortLabels[category], MOBILE_CATEGORY_NAME_LENGTH,
+             "Custom %d", category + 1);
+    categoryIcons[category] = (Uint8)(category % MOBILE_ICON_COUNT);
+}
+
+static void deleteMobileCategory(short category) {
+    if (mobileCategoryCount <= 1 || category < 0 || category >= mobileCategoryCount) return;
+    for (int current = category; current + 1 < mobileCategoryCount; current++) {
+        memcpy(categoryKeys[current], categoryKeys[current + 1], sizeof(categoryKeys[current]));
+        memcpy(padLabels[current], padLabels[current + 1], sizeof(padLabels[current]));
+        memcpy(categoryShortLabels[current], categoryShortLabels[current + 1],
+               sizeof(categoryShortLabels[current]));
+        categoryIcons[current] = categoryIcons[current + 1];
+    }
+    if (activeCategory == category) activeCategory = max(0, category - 1);
+    else if (activeCategory > category) activeCategory--;
+    mobileCategoryCount--;
+    memset(categoryKeys[mobileCategoryCount], 0, sizeof(categoryKeys[mobileCategoryCount]));
+    memset(padLabels[mobileCategoryCount], 0, sizeof(padLabels[mobileCategoryCount]));
+    memset(categoryShortLabels[mobileCategoryCount], 0,
+           sizeof(categoryShortLabels[mobileCategoryCount]));
+    categoryIcons[mobileCategoryCount] = 0;
+    activeCategory = clampInt(activeCategory, 0, mobileCategoryCount - 1);
+    saveMobileLayout();
+}
+
+static void layoutEditorActivate(short index, rogueEvent *event) {
+    ensureMobileLayoutLoaded();
+    if (!layoutEditorActive || index < 0) {
+        setUiConsumedEvent(event);
+        return;
+    }
+    if (layoutEditorMode == MOBILE_LAYOUT_EDITOR_ROOT) {
+        if (index == 0) {
+            if (mobileCategoryCount < MOBILE_CATEGORY_COUNT) {
+                initializeMobileCategory(mobileCategoryCount);
+                layoutEditorCategory = mobileCategoryCount++;
+                saveMobileLayout();
+                beginLayoutEditorCategory(layoutEditorCategory);
+            } else {
+                mobileUiSetButtonListContext("BUTTON LAYOUT",
+                    "All category tabs are in use. Delete one before creating another.");
+            }
+        } else if (index <= mobileCategoryCount) {
+            beginLayoutEditorCategory((short)(index - 1));
+        } else {
+            copyMobileCategoryDefaults();
+            saveMobileLayout();
+            beginLayoutEditorRoot();
+        }
+    } else if (layoutEditorMode == MOBILE_LAYOUT_EDITOR_CATEGORY) {
+        if (index == 0) {
+            beginCategoryRename();
+            setKeyEvent(event, MOBILE_LAYOUT_RENAME_KEY);
+            return;
+        } else if (index == 1) {
+            beginLayoutEditorIcons();
+        } else if (index == 2 && layoutEditorCategory > 0) {
+            swapMobileCategories(layoutEditorCategory, layoutEditorCategory - 1);
+            layoutEditorCategory--;
+            beginLayoutEditorCategory(layoutEditorCategory);
+        } else if (index == 3 && layoutEditorCategory + 1 < mobileCategoryCount) {
+            swapMobileCategories(layoutEditorCategory, layoutEditorCategory + 1);
+            layoutEditorCategory++;
+            beginLayoutEditorCategory(layoutEditorCategory);
+        } else if (index == 4) {
+            if (mobileCategoryCount <= 1) {
+                mobileUiSetButtonListContext(categoryShortLabels[layoutEditorCategory],
+                                             "Keep at least one category.");
+            } else {
+                deleteMobileCategory(layoutEditorCategory);
+                beginLayoutEditorRoot();
+            }
+        } else if (index >= 5 && index < 14) {
+            beginLayoutEditorActions((short)(index - 5));
+        }
+    } else if (layoutEditorMode == MOBILE_LAYOUT_EDITOR_ICONS) {
+        if (index >= 0 && index < MOBILE_ICON_COUNT) {
+            categoryIcons[layoutEditorCategory] = (Uint8)index;
+            saveMobileLayout();
+            beginLayoutEditorCategory(layoutEditorCategory);
+        }
+    } else if (layoutEditorMode == MOBILE_LAYOUT_EDITOR_ACTIONS) {
+        if (index == 0) {
+            categoryKeys[layoutEditorCategory][layoutEditorSlot] = 0;
+            padLabels[layoutEditorCategory][layoutEditorSlot][0] = '\0';
+            saveMobileLayout();
+            beginLayoutEditorCategory(layoutEditorCategory);
+        } else if (index >= 1 && index <= (int)MOBILE_ACTION_COUNT) {
+            const mobileActionDefinition *action = &mobileActionDefinitions[index - 1];
+            categoryKeys[layoutEditorCategory][layoutEditorSlot] = action->key;
+            snprintf(padLabels[layoutEditorCategory][layoutEditorSlot],
+                     MOBILE_PAD_LABEL_LENGTH, "%s", action->label);
+            saveMobileLayout();
+            beginLayoutEditorCategory(layoutEditorCategory);
+        } else if (index == (int)MOBILE_ACTION_COUNT + 1) {
+            if (layoutEditorSlot > 0) {
+                swapMobileSlots(layoutEditorSlot, layoutEditorSlot - 1);
+                layoutEditorSlot--;
+            }
+            beginLayoutEditorCategory(layoutEditorCategory);
+        } else if (index == (int)MOBILE_ACTION_COUNT + 2) {
+            if (layoutEditorSlot < 8) {
+                swapMobileSlots(layoutEditorSlot, layoutEditorSlot + 1);
+                layoutEditorSlot++;
+            }
+            beginLayoutEditorCategory(layoutEditorCategory);
+        }
+    }
+    setUiConsumedEvent(event);
+}
 
 static int clampInt(int value, int low, int high) {
     return value < low ? low : (value > high ? high : value);
@@ -246,10 +1050,50 @@ static void mobileUiCycleZoom(void) {
                          layout.safeArea.h + insetTop + insetBottom);
 }
 
-static void mobileUiToggleControllerSide(void) {
-    mobileLandscapeControllerLeft = !mobileLandscapeControllerLeft;
+static void mobileUiAdjustZoom(int delta) {
+    int next = clampInt((int)mobileZoomIndex + delta, 0,
+                        (int)MOBILE_ZOOM_LEVEL_COUNT - 1);
+    if ((unsigned int)next == mobileZoomIndex) return;
+    mobileZoomIndex = (unsigned int)next;
     mobileUiUpdateLayout(layout.safeArea.w + insetLeft + insetRight,
                          layout.safeArea.h + insetTop + insetBottom);
+}
+
+static void mobileUiToggleControllerSide(void) {
+    mobileLandscapeControllerLeft = !mobileLandscapeControllerLeft;
+    /* An explicit swap is the player's intentional placement choice.  The
+       automatic notch dock is only a default; once the player moves the rail,
+       do not silently put it back on the other side during the next resize. */
+    mobileLandscapeControllerSideOverride = true;
+    mobileUiUpdateLayout(layout.safeArea.w + insetLeft + insetRight,
+                         layout.safeArea.h + insetTop + insetBottom);
+}
+
+static void ensureEnemyFeedLoaded(void) {
+    if (enemyFeedLoaded) return;
+    enemyFeedEnabled = false;
+    FILE *file = fopen(MOBILE_ENEMY_FEED_CONFIG_FILE, "r");
+    if (file) {
+        int enabled = 0;
+        if (fscanf(file, "%d", &enabled) == 1) {
+            enemyFeedEnabled = enabled != 0;
+        }
+        fclose(file);
+    }
+    enemyFeedLoaded = true;
+}
+
+static void saveEnemyFeed(void) {
+    FILE *file = fopen(MOBILE_ENEMY_FEED_CONFIG_FILE, "w");
+    if (!file) return;
+    fprintf(file, "%d\n", enemyFeedEnabled ? 1 : 0);
+    fclose(file);
+}
+
+static void mobileUiToggleEnemyFeed(void) {
+    ensureEnemyFeedLoaded();
+    enemyFeedEnabled = !enemyFeedEnabled;
+    saveEnemyFeed();
 }
 
 static boolean inRect(const SDL_Rect *rect, int x, int y) {
@@ -388,7 +1232,8 @@ void mobileUiBeginTargeting(const char *action) {
 void mobileUiEndTargeting(void) {
     targetingMode = false;
     targetingAction[0] = '\0';
-    activeCategory = clampInt(targetingPreviousCategory, 0, MOBILE_CATEGORY_COUNT - 1);
+    ensureMobileLayoutLoaded();
+    activeCategory = clampInt(targetingPreviousCategory, 0, mobileCategoryCount - 1);
     mobileUiCancelTouches();
 }
 
@@ -602,8 +1447,11 @@ static boolean mobileInspectionActive(void) {
 }
 
 static char keyForPad(int index) {
+    ensureMobileLayoutLoaded();
     if (targetingMode) {
-        return index == 4 ? RETURN_KEY : categoryKeys[0][clampInt(index, 0, 8)];
+        int movementCategory = mobileMovementCategoryIndex();
+        return index == 4 ? RETURN_KEY
+                          : categoryKeys[movementCategory][clampInt(index, 0, 8)];
     }
     if (rogue.playbackMode && activeCategory == 0) {
         static const char playbackKeys[9] = {
@@ -614,17 +1462,50 @@ static char keyForPad(int index) {
         return playbackKeys[clampInt(index, 0, 8)];
     }
     if (mobileInspectionActive()) {
-        return index == 4 ? RETURN_KEY : categoryKeys[0][clampInt(index, 0, 8)];
+        int movementCategory = mobileMovementCategoryIndex();
+        return index == 4 ? RETURN_KEY
+                          : categoryKeys[movementCategory][clampInt(index, 0, 8)];
     }
-    char key = categoryKeys[clampInt(activeCategory, 0, MOBILE_CATEGORY_COUNT - 1)]
+    char key = categoryKeys[clampInt(activeCategory, 0, mobileCategoryCount - 1)]
                    [clampInt(index, 0, 8)];
-    if (activeCategory == 5 && index == 1 && !WIZARD_MODE) return 0;
+    if (key == CREATE_ITEM_MONSTER_KEY && !WIZARD_MODE) return 0;
     return key;
 }
 
 static boolean mobileUiControllerModalActive(void) {
     return buttonListActive || textScreenActive || textPromptActive
         || acknowledgmentActive || playbackProgressActive;
+}
+
+static boolean mobileCategoryIsMovement(int category) {
+    ensureMobileLayoutLoaded();
+    if (category < 0 || category >= mobileCategoryCount) return false;
+    return categoryKeys[category][0] == UPLEFT_KEY
+        && categoryKeys[category][1] == UP_KEY
+        && categoryKeys[category][2] == UPRIGHT_KEY
+        && categoryKeys[category][3] == LEFT_KEY
+        && categoryKeys[category][5] == RIGHT_KEY
+        && categoryKeys[category][6] == DOWNLEFT_KEY
+        && categoryKeys[category][7] == DOWN_KEY
+        && categoryKeys[category][8] == DOWNRIGHT_KEY;
+}
+
+static int mobileMovementCategoryIndex(void) {
+    ensureMobileLayoutLoaded();
+    for (int category = 0; category < mobileCategoryCount; category++) {
+        if (mobileCategoryIsMovement(category)) return category;
+    }
+    return 0;
+}
+
+static boolean mobileControllerBoxHidden(void) {
+    /* The physical controller remains the movement surface while Brogue's
+       cursor is previewing a neighboring tile.  Do not let entering cursor
+       mode reopen the landscape action deck; it should return only after the
+       player cycles away from the Move category. */
+    return controllerNavigationActive && mobileCategoryIsMovement(activeCategory)
+        && !mobileUiControllerModalActive()
+        && !targetingMode;
 }
 
 static char controllerDirectionKeyForVector(int dx, int dy) {
@@ -759,6 +1640,15 @@ static boolean controllerActivateButtonList(rogueEvent *event) {
     if (!mobileUiButtonListActive()) return false;
     controllerSetButtonFocus();
     short index = buttonListIndexForVisiblePosition(controllerButtonFocus);
+    if (layoutEditorPresentation()) {
+        layoutEditorActivate(index, event);
+        return true;
+    }
+    if (controllerSettingsPresentation()) {
+        if (buttonListRowEnabled(index)) beginControllerRemap(index);
+        setUiConsumedEvent(event);
+        return true;
+    }
     if (buttonListRowEnabled(index)) setKeyEvent(event, buttonList[index].hotkey[0]);
     else setUiConsumedEvent(event);
     return true;
@@ -772,6 +1662,15 @@ static boolean controllerActivatePad(rogueEvent *event) {
     } else if (key == MOBILE_SWAP_KEY) {
         mobileUiToggleControllerSide();
         setUiConsumedEvent(event);
+    } else if (key == MOBILE_CONTROLLER_SETTINGS_KEY) {
+        beginControllerSettings();
+        setUiConsumedEvent(event);
+    } else if (key == MOBILE_LAYOUT_EDITOR_KEY) {
+        beginLayoutEditorRoot();
+        setUiConsumedEvent(event);
+    } else if (key == MOBILE_ENEMY_FEED_KEY) {
+        mobileUiToggleEnemyFeed();
+        setUiConsumedEvent(event);
     } else if (key) {
         setKeyEvent(event, key);
     } else {
@@ -782,9 +1681,12 @@ static boolean controllerActivatePad(rogueEvent *event) {
 
 static boolean controllerCycleCategory(int delta, rogueEvent *event) {
     if (targetingMode || mobileInspectionActive()) return false;
-    activeCategory = (activeCategory + delta + MOBILE_CATEGORY_COUNT)
-        % MOBILE_CATEGORY_COUNT;
+    ensureMobileLayoutLoaded();
+    activeCategory = (activeCategory + delta + mobileCategoryCount)
+        % mobileCategoryCount;
     controllerPadFocus = 4;
+    mobileUiUpdateLayout(layout.safeArea.w + insetLeft + insetRight,
+                         layout.safeArea.h + insetTop + insetBottom);
     setUiConsumedEvent(event);
     return true;
 }
@@ -892,7 +1794,54 @@ void mobileUiSetInsets(int left, int top, int right, int bottom) {
     }
 }
 
+void mobileUiSetCutouts(const int *rects, int rectCount) {
+    if (!rects) rectCount = 0;
+    mobileCutoutCount = clampInt(rectCount, 0, MOBILE_MAX_CUTOUTS);
+    for (int i = 0; i < mobileCutoutCount; i++) {
+        mobileCutouts[i] = (SDL_Rect){
+            rects[i * 4], rects[i * 4 + 1],
+            max(0, rects[i * 4 + 2] - rects[i * 4]),
+            max(0, rects[i * 4 + 3] - rects[i * 4 + 1])
+        };
+    }
+    if (layout.safeArea.w > 0 && layout.safeArea.h > 0) {
+        mobileUiUpdateLayout(layout.safeArea.w + insetLeft + insetRight,
+                             layout.safeArea.h + insetTop + insetBottom);
+    }
+}
+
+static boolean mobileCutoutOverlaps(const SDL_Rect *rect) {
+    for (int i = 0; i < mobileCutoutCount; i++) {
+        const SDL_Rect *cutout = &mobileCutouts[i];
+        if (cutout->x < rect->x + rect->w && cutout->x + cutout->w > rect->x
+            && cutout->y < rect->y + rect->h && cutout->y + cutout->h > rect->y) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* Cutout geometry is deliberately not part of safeArea: doing that would
+   letterbox the whole SDL surface.  The portrait HUD is the one full-width
+   interactive-adjacent element that must move below a top camera cutout. */
+static int mobileHudTopCutoutInset(void) {
+    int topInset = 0;
+    int safeLeft = insetLeft;
+    int safeRight = insetLeft + layout.safeArea.w;
+    for (int i = 0; i < mobileCutoutCount; i++) {
+        const SDL_Rect *cutout = &mobileCutouts[i];
+        if (cutout->y <= insetTop
+            && cutout->y + cutout->h > insetTop
+            && cutout->x < safeRight
+            && cutout->x + cutout->w > safeLeft) {
+            topInset = max(topInset, cutout->y + cutout->h - insetTop);
+        }
+    }
+    return topInset;
+}
+
 void mobileUiUpdateLayout(int width, int height) {
+    ensureMobileLayoutLoaded();
     memset(&layout, 0, sizeof(layout));
     int safeWidth = max(1, width - insetLeft - insetRight);
     int safeHeight = max(1, height - insetTop - insetBottom);
@@ -958,10 +1907,19 @@ void mobileUiUpdateLayout(int width, int height) {
         buttonListPage = clampInt(buttonListPage, 0, pageCount - 1);
         int pageStart = buttonListPageStart();
         int pageItems = min(MOBILE_BUTTON_ROWS, buttonListVisibleCount() - pageStart);
+        boolean classicMainLandscape = mainMenu && !layout.portrait;
         int contentWidth = layout.portrait
             ? safeWidth - 2 * (mainMenu ? mobileDp(24, density10) : uiMargin)
             : min(safeWidth - 2 * uiMargin, safeHeight * (mainMenu ? 11 : 6) / 5);
         int contentX = insetLeft + (safeWidth - contentWidth) / 2;
+        if (classicMainLandscape) {
+            /* The classic title screen gives the wordmark the broad left
+               field and keeps its text menu docked against the right edge. */
+            contentWidth = clampInt(safeWidth * 31 / 100,
+                                    mobileDp(230, density10),
+                                    max(1, safeWidth - 2 * uiMargin));
+            contentX = insetLeft + safeWidth - contentWidth - uiMargin;
+        }
         int footerHeight = hasCancel ? mobileDp(46, density10)
             : (pageCount > 1 ? mobileDp(52, density10) : 0);
         int titleHeight = mainMenu
@@ -1024,6 +1982,14 @@ void mobileUiUpdateLayout(int width, int height) {
             contentX, insetTop + uiMargin,
             contentWidth, titleHeight
         };
+        if (classicMainLandscape) {
+            layout.modalTitle = (SDL_Rect){
+                insetLeft + safeWidth * 4 / 100,
+                insetTop + safeHeight * 14 / 100,
+                safeWidth * 61 / 100,
+                max(titleHeight, safeHeight * 48 / 100)
+            };
+        }
         if (bodyHeight > 0) {
             layout.modalBody = (SDL_Rect){
                 contentX + uiMargin,
@@ -1095,10 +2061,19 @@ void mobileUiUpdateLayout(int width, int height) {
         return;
     }
 
+    /* A physical controller already provides the movement surface.  Keep the
+       Move category map-first and only allocate the action console when the
+       player cycles to another category.  Modal/targeting states retain the
+       console because they expose context-specific commands. */
+    boolean hideControllerBox = mobileControllerBoxHidden();
+
     int controlGap = max(5, margin / 2);
     int gridSize;
     int sideTabWidth;
-    if (layout.portrait) {
+    if (hideControllerBox) {
+        layout.controlArea = (SDL_Rect){ 0, 0, 0, 0 };
+        layout.gameArea = layout.safeArea;
+    } else if (layout.portrait) {
         int edgeMargin = max(8, margin / 2);
         gridSize = min(safeWidth * 63 / 100, safeHeight * 30 / 100);
         int minimumTabWidth = clampInt(gridSize / 6, 72, 110);
@@ -1124,59 +2099,127 @@ void mobileUiUpdateLayout(int width, int height) {
             max(1, layout.controlArea.y - insetTop - margin)
         };
     } else {
-        gridSize = min(safeHeight * 58 / 100, safeWidth * 27 / 100);
+        /* Landscape has generous horizontal breathing room beside the map.
+           Let the action console use more of its column instead of leaving a
+           large empty shelf beneath the directional grid.  Keep a smaller
+           edge inset than portrait so the console reads as a docked rail. */
+        int landscapeEdgeMargin = max(6, margin / 2);
+        gridSize = min(safeHeight * 66 / 100, safeWidth * 32 / 100);
         gridSize = max(120, gridSize);
-        gridSize = min(gridSize, max(1, safeHeight - 2 * margin));
+        gridSize = min(gridSize, max(1, safeHeight - 2 * landscapeEdgeMargin));
         sideTabWidth = clampInt(gridSize / 5, 52, 96);
-        int controlWidth = gridSize + 2 * sideTabWidth + 2 * margin + 4 * controlGap;
-        int controlX = mobileLandscapeControllerLeft
-            ? insetLeft + margin
-            : insetLeft + safeWidth - controlWidth - margin;
+        int controlWidth = gridSize + 2 * sideTabWidth
+            + 2 * landscapeEdgeMargin + 4 * controlGap;
+        mobileLandscapeControllerEffectiveLeft = mobileLandscapeControllerLeft;
+        int controlX = mobileLandscapeControllerEffectiveLeft
+            ? insetLeft + landscapeEdgeMargin
+            : insetLeft + safeWidth - controlWidth - landscapeEdgeMargin;
         layout.controlArea = (SDL_Rect){
             controlX,
-            insetTop + margin,
+            insetTop + landscapeEdgeMargin,
             controlWidth,
-            safeHeight - 2 * margin
+            safeHeight - 2 * landscapeEdgeMargin
         };
-        if (mobileLandscapeControllerLeft) {
+        /* A Pixel-style punch-hole can be a substantial inset after a
+         * portrait-to-landscape rotation.  The window is edge-to-edge, so do
+         * not spend that whole strip as padding.  Instead, if the selected
+         * action rail would intersect the cutout, dock the rail on the other
+         * side and leave the map (non-interactive at that edge) underneath the
+         * notch.  This preserves the user's swap preference whenever it is
+         * safe, while preventing fine-touch controls from landing in the
+         * cutout area. */
+        if (!mobileLandscapeControllerSideOverride
+            && mobileCutoutCount > 0
+            && mobileCutoutOverlaps(&layout.controlArea)) {
+            mobileLandscapeControllerEffectiveLeft = !mobileLandscapeControllerEffectiveLeft;
+            controlX = mobileLandscapeControllerEffectiveLeft
+                ? insetLeft + landscapeEdgeMargin
+                : insetLeft + safeWidth - controlWidth - landscapeEdgeMargin;
+            SDL_Rect alternate = {
+                controlX,
+                insetTop + landscapeEdgeMargin,
+                controlWidth,
+                safeHeight - 2 * landscapeEdgeMargin
+            };
+            if (!mobileCutoutOverlaps(&alternate)) {
+                layout.controlArea = alternate;
+            } else {
+                /* If the cutout spans both short edges, retain the requested
+                 * side; system bars/cutout metadata still prevents a global
+                 * letterbox and this is the least surprising fallback. */
+                mobileLandscapeControllerEffectiveLeft = mobileLandscapeControllerLeft;
+            }
+        }
+        if (mobileLandscapeControllerEffectiveLeft) {
             layout.gameArea = (SDL_Rect){
-                layout.controlArea.x + layout.controlArea.w + margin, insetTop,
+                layout.controlArea.x + layout.controlArea.w + landscapeEdgeMargin,
+                insetTop,
                 max(1, safeWidth - (layout.controlArea.x - insetLeft)
-                    - layout.controlArea.w - margin), safeHeight
+                    - layout.controlArea.w - landscapeEdgeMargin), safeHeight
             };
         } else {
             layout.gameArea = (SDL_Rect){
                 insetLeft, insetTop,
-                max(1, layout.controlArea.x - insetLeft - margin), safeHeight
+                max(1, layout.controlArea.x - insetLeft - landscapeEdgeMargin),
+                safeHeight
             };
         }
     }
 
     /* Reserve a compact mobile status strip so the map itself contains only
        dungeon cells; desktop sidebar text is never scaled into this region. */
+    int hudTopCutoutInset = mobileHudTopCutoutInset();
     int statusLineHeight = max(40, margin + 18);
     int statusHeight = max(132, statusLineHeight * 3 + margin);
-    layout.gameArea.y += statusHeight;
-    layout.gameArea.h = max(1, layout.gameArea.h - statusHeight);
+    layout.gameArea.y += statusHeight + hudTopCutoutInset;
+    layout.gameArea.h = max(1, layout.gameArea.h - statusHeight - hudTopCutoutInset);
     if (rogue.gameInProgress && layout.gameArea.w > 0 && layout.gameArea.h > 0) {
-        const float areaAspect = (float)layout.gameArea.w / max(1, layout.gameArea.h);
+        SDL_Rect mapArea = layout.gameArea;
+        const float areaAspect = (float)mapArea.w / max(1, mapArea.h);
         const float zoom = mobileZoomFactor();
         /* Derive both crop dimensions from one zoomed height.  Recomputing
            width from the exact tile aspect after rounding prevents the map
            from being stretched independently on the two axes. */
         float cropHeightFloat = DROWS / zoom;
         float cropWidthFloat = cropHeightFloat * areaAspect / MOBILE_TILE_ASPECT;
-        if (cropWidthFloat > DCOLS) {
-            cropWidthFloat = DCOLS;
-            cropHeightFloat = cropWidthFloat * MOBILE_TILE_ASPECT / max(0.01f, areaAspect);
-        }
-        int cropHeight = clampInt((int)(cropHeightFloat + 0.5f), 1, DROWS);
-        int cropWidth = clampInt((int)(cropHeight * areaAspect / MOBILE_TILE_ASPECT + 0.5f),
-                                 1, DCOLS);
-        if (cropWidth >= DCOLS && cropHeight < DROWS) {
+        boolean fullMapOverview = cropWidthFloat >= DCOLS
+            && cropHeightFloat >= DROWS;
+        int cropHeight;
+        int cropWidth;
+        if (fullMapOverview) {
+            /* At the overview zoom, fit the canonical dungeon inside the
+             * available area instead of stretching a cropped row range. This
+             * preserves the tile ratio and makes the entire 79 x 29 map
+             * visible, with intentional letterboxing where the phone is wide. */
             cropWidth = DCOLS;
-            cropHeight = clampInt((int)(cropWidth * MOBILE_TILE_ASPECT
-                                        / max(0.01f, areaAspect) + 0.5f), 1, DROWS);
+            cropHeight = DROWS;
+            float mapAspect = (float)DCOLS * MOBILE_TILE_ASPECT / DROWS;
+            int fittedWidth = mapArea.w;
+            int fittedHeight = max(1, (int)(fittedWidth / mapAspect + 0.5f));
+            if (fittedHeight > mapArea.h) {
+                fittedHeight = mapArea.h;
+                fittedWidth = max(1, (int)(fittedHeight * mapAspect + 0.5f));
+            }
+            layout.gameArea = (SDL_Rect){
+                mapArea.x + (mapArea.w - fittedWidth) / 2,
+                mapArea.y + (mapArea.h - fittedHeight) / 2,
+                fittedWidth, fittedHeight
+            };
+        } else {
+            if (cropWidthFloat > DCOLS) {
+                cropWidthFloat = DCOLS;
+                cropHeightFloat = cropWidthFloat * MOBILE_TILE_ASPECT
+                    / max(0.01f, areaAspect);
+            }
+            cropHeight = clampInt((int)(cropHeightFloat + 0.5f), 1, DROWS);
+            cropWidth = clampInt((int)(cropHeight * areaAspect
+                                       / MOBILE_TILE_ASPECT + 0.5f), 1, DCOLS);
+            if (cropWidth >= DCOLS && cropHeight < DROWS) {
+                cropWidth = DCOLS;
+                cropHeight = clampInt((int)(cropWidth * MOBILE_TILE_ASPECT
+                                            / max(0.01f, areaAspect) + 0.5f),
+                                      1, DROWS);
+            }
         }
         boolean cursorCamera = (rogue.cursorMode || inspectionMode)
             && isPosInMap(rogue.cursorLoc);
@@ -1220,8 +2263,22 @@ void mobileUiUpdateLayout(int width, int height) {
         };
     }
 
+    if (hideControllerBox) return;
+
     int contentHeight = gridSize;
-    int contentTop = layout.controlArea.y + max(margin, (layout.controlArea.h - contentHeight) / 2);
+    int contentTop;
+    if (layout.portrait) {
+        contentTop = layout.controlArea.y
+            + max(margin, (layout.controlArea.h - contentHeight) / 2);
+    } else {
+        /* Keep the landscape rail docked low, like a handheld control deck.
+           Leave only a compact lower breathing margin; the map remains the
+           dominant upper/right surface while the action grid stays easy to
+           reach with a thumb. */
+        int bottomMargin = max(6, margin / 2);
+        contentTop = layout.controlArea.y + layout.controlArea.h
+            - contentHeight - bottomMargin;
+    }
     int gridLeft = layout.controlArea.x + (layout.controlArea.w - gridSize) / 2;
     int gridTop = contentTop;
     int gap = max(3, gridSize / 160);
@@ -1230,15 +2287,18 @@ void mobileUiUpdateLayout(int width, int height) {
     /* Each category aligns to a command row, producing the same strong
        three-tabs-per-side silhouette as IVAN without sacrificing Brogue's
        larger center action cells. */
-    for (int i = 0; i < MOBILE_CATEGORY_COUNT; i++) {
-        boolean right = i >= MOBILE_CATEGORY_COUNT / 2;
-        int slot = right ? i - MOBILE_CATEGORY_COUNT / 2 : i;
+    int leftCategoryCount = (mobileCategoryCount + 1) / 2;
+    int categoryRows = max(1, leftCategoryCount);
+    int categoryHeight = max(1, (gridSize - (categoryRows - 1) * gap) / categoryRows);
+    for (int i = 0; i < mobileCategoryCount; i++) {
+        boolean right = i >= leftCategoryCount;
+        int slot = right ? i - leftCategoryCount : i;
         layout.category[i] = (SDL_Rect){
             right ? gridLeft + gridSize + controlGap
                   : gridLeft - controlGap - sideTabWidth,
-            gridTop + slot * (cell + gap),
+            gridTop + slot * (categoryHeight + gap),
             sideTabWidth,
-            cell
+            categoryHeight
         };
     }
 
@@ -1326,7 +2386,36 @@ static boolean controllerHandleDpad(int dx, int dy, rogueEvent *event) {
     return controllerMovePadFocus(dx, dy, event);
 }
 
+static boolean controllerDispatchMappedAction(int action, boolean down,
+                                              rogueEvent *event) {
+    if (action == MOBILE_CONTROLLER_ZOOM_OUT
+        || action == MOBILE_CONTROLLER_ZOOM_IN) {
+        if (down) mobileUiAdjustZoom(action == MOBILE_CONTROLLER_ZOOM_OUT ? -1 : 1);
+        setUiConsumedEvent(event);
+        return true;
+    }
+    Uint8 canonical = controllerCanonicalButton(action);
+    if (canonical == SDL_CONTROLLER_BUTTON_INVALID) {
+        setUiConsumedEvent(event);
+        return true;
+    }
+    controllerMappedDispatch = true;
+    boolean handled = controllerHandleButton(canonical, down, event);
+    controllerMappedDispatch = false;
+    return handled;
+}
+
 static boolean controllerHandleButton(Uint8 button, boolean down, rogueEvent *event) {
+    if (!controllerMappedDispatch) {
+        int mappedAction = controllerActionForButton(button);
+        if (mappedAction >= 0) {
+            return controllerDispatchMappedAction(mappedAction, down, event);
+        }
+        if (controllerButtonCanBeUnmapped(button)) {
+            setUiConsumedEvent(event);
+            return true;
+        }
+    }
     if (!down) {
         if (button == SDL_CONTROLLER_BUTTON_A) {
             controllerResetHold();
@@ -1409,7 +2498,13 @@ static boolean controllerHandleButton(Uint8 button, boolean down, rogueEvent *ev
 
         case SDL_CONTROLLER_BUTTON_B:
             controllerResetHold();
-            if (mobileUiAcknowledgmentActive()) setKeyEvent(event, ACKNOWLEDGE_KEY);
+            if (layoutEditorPresentation()) {
+                layoutEditorBack();
+                setUiConsumedEvent(event);
+            } else if (controllerSettingsPresentation()) {
+                endControllerSettings();
+                setUiConsumedEvent(event);
+            } else if (mobileUiAcknowledgmentActive()) setKeyEvent(event, ACKNOWLEDGE_KEY);
             else mobileUiHandleBack(event);
             return true;
 
@@ -1468,13 +2563,23 @@ static boolean controllerHandleButton(Uint8 button, boolean down, rogueEvent *ev
         case SDL_CONTROLLER_BUTTON_START:
             controllerResetHold();
             activeCategory = 5;
+            mobileUiUpdateLayout(layout.safeArea.w + insetLeft + insetRight,
+                                 layout.safeArea.h + insetTop + insetBottom);
             setUiConsumedEvent(event);
             return true;
 
         case SDL_CONTROLLER_BUTTON_BACK:
         case SDL_CONTROLLER_BUTTON_GUIDE:
             controllerResetHold();
-            mobileUiHandleBack(event);
+            if (layoutEditorPresentation()) {
+                layoutEditorBack();
+                setUiConsumedEvent(event);
+            } else if (controllerSettingsPresentation()) {
+                endControllerSettings();
+                setUiConsumedEvent(event);
+            } else {
+                mobileUiHandleBack(event);
+            }
             return true;
 
         case SDL_CONTROLLER_BUTTON_LEFTSTICK:
@@ -1500,10 +2605,13 @@ static boolean controllerHandleButton(Uint8 button, boolean down, rogueEvent *ev
 boolean mobileUiHandleControllerEvent(const SDL_Event *source, rogueEvent *event) {
     if (!source || !event) return false;
     clearEvent(event);
+    ensureControllerBindingsLoaded();
     if (source->type != SDL_CONTROLLERDEVICEADDED
         && source->type != SDL_CONTROLLERDEVICEREMOVED) {
         controllerNavigationActive = true;
     }
+
+    if (controllerHandleRemapEvent(source, event)) return true;
 
     switch (source->type) {
         case SDL_CONTROLLERDEVICEADDED:
@@ -1514,6 +2622,7 @@ boolean mobileUiHandleControllerEvent(const SDL_Event *source, rogueEvent *event
                         SDL_GameControllerGetJoystick(controllerHandle));
                 }
             }
+            if (controllerHandle) controllerNavigationActive = true;
             setUiConsumedEvent(event);
             return true;
 
@@ -1526,6 +2635,10 @@ boolean mobileUiHandleControllerEvent(const SDL_Event *source, rogueEvent *event
             controllerAxisX = controllerAxisY = 0;
             controllerDirectionKey = 0;
             controllerStickEngaged = false;
+            controllerAxisPending = false;
+            controllerAxisPendingAt = 0;
+            controllerZoomOutHeld = false;
+            controllerZoomInHeld = false;
             controllerPendingKey = 0;
             controllerResetHold();
             controllerNavigationActive = false;
@@ -1542,21 +2655,41 @@ boolean mobileUiHandleControllerEvent(const SDL_Event *source, rogueEvent *event
                 controllerAxisX = source->caxis.value;
             } else if (source->caxis.axis == SDL_CONTROLLER_AXIS_LEFTY) {
                 controllerAxisY = source->caxis.value;
+            } else if (source->caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT
+                       || source->caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT) {
+                boolean pressed = source->caxis.value
+                    >= MOBILE_CONTROLLER_TRIGGER_THRESHOLD;
+                boolean *held = source->caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT
+                    ? &controllerZoomOutHeld : &controllerZoomInHeld;
+                if (pressed && !*held) {
+                    int action = controllerActionForAxis(source->caxis.axis);
+                    if (action < 0) {
+                        /* A trigger that is no longer assigned is harmless. */
+                        setUiConsumedEvent(event);
+                        *held = pressed;
+                        return true;
+                    }
+                    /* Trigger bindings are edge-triggered so holding a trigger
+                       does not race through every action or zoom level. */
+                    controllerDispatchMappedAction(action, true, event);
+                }
+                *held = pressed;
+                if (event->eventType == EVENT_ERROR) setUiConsumedEvent(event);
+                return true;
             } else {
                 setUiConsumedEvent(event);
                 return true;
             }
-            {
-                int dx = 0, dy = 0;
-                if (!controllerAxisDirection(controllerAxisX, controllerAxisY, &dx, &dy)) {
-                    controllerStickEngaged = false;
-                    controllerDirectionKey = 0;
-                    repeatActive = false;
-                    setUiConsumedEvent(event);
-                    return true;
-                }
-                return controllerHandleDirection(dx, dy, event);
-            }
+            /* SDL reports X and Y as separate events.  Dispatching each one
+               immediately turns a single diagonal deflection into an
+               intermediate cardinal move followed by a diagonal move (and
+               can repeat again while the stick settles).  Coalesce the pair
+               for one short frame, using the same one-step latch as a
+               left/right deflection. */
+            controllerAxisPending = true;
+            controllerAxisPendingAt = SDL_GetTicks();
+            setUiConsumedEvent(event);
+            return true;
 
         case SDL_CONTROLLERBUTTONDOWN:
             if (controllerInstance != -1 && source->cbutton.which != controllerInstance) {
@@ -1656,7 +2789,8 @@ boolean mobileUiHandleTouchDown(float normalizedX, float normalizedY, rogueEvent
         return true;
     }
 
-    for (int i = 0; i < MOBILE_CATEGORY_COUNT; i++) {
+    ensureMobileLayoutLoaded();
+    for (int i = 0; i < mobileCategoryCount; i++) {
         if (inRect(&layout.category[i], x, y)) {
             uiTouchActive = true;
             categoryPressed = i;
@@ -1711,6 +2845,24 @@ boolean mobileUiHandleTouchDown(float normalizedX, float normalizedY, rogueEvent
             }
             if (repeatKey == MOBILE_SWAP_KEY) {
                 mobileUiToggleControllerSide();
+                repeatActive = false;
+                setUiConsumedEvent(event);
+                return true;
+            }
+            if (repeatKey == MOBILE_CONTROLLER_SETTINGS_KEY) {
+                beginControllerSettings();
+                repeatActive = false;
+                setUiConsumedEvent(event);
+                return true;
+            }
+            if (repeatKey == MOBILE_LAYOUT_EDITOR_KEY) {
+                beginLayoutEditorRoot();
+                repeatActive = false;
+                setUiConsumedEvent(event);
+                return true;
+            }
+            if (repeatKey == MOBILE_ENEMY_FEED_KEY) {
+                mobileUiToggleEnemyFeed();
                 repeatActive = false;
                 setUiConsumedEvent(event);
                 return true;
@@ -1803,6 +2955,33 @@ boolean mobileUiHandleTouchUp(float normalizedX, float normalizedY, rogueEvent *
         }
         int x = touchX(normalizedX), y = touchY(normalizedY);
         short row = buttonListRowAt(x, y);
+        if (layoutEditorPresentation()) {
+            if (buttonListCancelPressed && inRect(&layout.listCancel, x, y)) {
+                layoutEditorBack();
+            } else if (row >= 0 && buttonListRowEnabled(row)
+                       && (buttonListPressed < 0 || row == buttonListPressed)) {
+                layoutEditorActivate(row, event);
+                buttonListPressed = -1;
+                buttonListCancelPressed = false;
+                return true;
+            }
+            buttonListPressed = -1;
+            buttonListCancelPressed = false;
+            setUiConsumedEvent(event);
+            return true;
+        }
+        if (controllerSettingsPresentation()) {
+            if (buttonListCancelPressed && inRect(&layout.listCancel, x, y)) {
+                endControllerSettings();
+            } else if (row >= 0 && buttonListRowEnabled(row)
+                       && (buttonListPressed < 0 || row == buttonListPressed)) {
+                beginControllerRemap(row);
+            }
+            buttonListPressed = -1;
+            buttonListCancelPressed = false;
+            setUiConsumedEvent(event);
+            return true;
+        }
         /* A few Android input sources can deliver the release without the
          * matching press after a surface/focus transition.  A release inside
          * an enabled card is still an unambiguous activation in that case. */
@@ -1831,6 +3010,28 @@ boolean mobileUiHandleTouchUp(float normalizedX, float normalizedY, rogueEvent *
 
 boolean mobileUiPollRepeat(rogueEvent *event) {
     Uint32 now = SDL_GetTicks();
+
+    if (controllerAxisPending
+        && (Sint32)(now - controllerAxisPendingAt)
+               >= MOBILE_CONTROLLER_AXIS_SETTLE) {
+        int dx = 0, dy = 0;
+        controllerAxisPending = false;
+        if (!controllerAxisDirection(controllerAxisX, controllerAxisY, &dx, &dy)) {
+            controllerStickEngaged = false;
+            controllerDirectionKey = 0;
+            repeatActive = false;
+            controllerMoveHoldActive = false;
+            setUiConsumedEvent(event);
+            /* A released stick is a consumed UI event, not a Brogue event.
+               Returning true here makes nextBrogueEvent surface its sentinel
+               EVENT_ERROR as the generic "Event error!" message. */
+            return false;
+        }
+        boolean generated = controllerHandleDirection(dx, dy, event);
+        /* Cursor previews, duplicate directions, and modal navigation can
+           intentionally consume the input without producing a game key. */
+        return generated && event->eventType != EVENT_ERROR;
+    }
 
     if (controllerPendingKey) {
         char pending = controllerPendingKey;
@@ -1864,6 +3065,16 @@ boolean mobileUiPollRepeat(rogueEvent *event) {
 }
 
 boolean mobileUiHandleBack(rogueEvent *event) {
+    if (layoutEditorPresentation()) {
+        layoutEditorBack();
+        setUiConsumedEvent(event);
+        return true;
+    }
+    if (controllerSettingsPresentation()) {
+        endControllerSettings();
+        setUiConsumedEvent(event);
+        return true;
+    }
     if (rogue.cursorMode || inspectionMode) hideCursor();
     inspectionMode = false;
     inspectionText[0] = '\0';
@@ -1877,6 +3088,10 @@ void mobileUiCancelTouches(void) {
     controllerPendingKey = 0;
     controllerDirectionKey = 0;
     controllerStickEngaged = false;
+    controllerAxisPending = false;
+    controllerAxisPendingAt = 0;
+    controllerZoomOutHeld = false;
+    controllerZoomInHeld = false;
     controllerPadFocusArmed = false;
     controllerResetHold();
     buttonListPressed = -1;
@@ -2244,6 +3459,82 @@ static boolean isTextSectionHeading(const char *line) {
     return letters >= 2;
 }
 
+/* Monster details use the same prose on desktop and Android.  Keep the
+ * wording as the source of truth, but identify the two combat-odds sentences
+ * so the inspection view can make the winner legible at a glance. */
+static boolean containsTextIgnoreCase(const char *source, const char *needle) {
+    if (!source || !needle || !needle[0]) return false;
+    for (const char *start = source; *start; start++) {
+        const char *left = start;
+        const char *right = needle;
+        while (*left && *right
+               && tolower((unsigned char)*left)
+                   == tolower((unsigned char)*right)) {
+            left++;
+            right++;
+        }
+        if (!*right) return true;
+    }
+    return false;
+}
+
+static int textHitChanceKind(const char *line) {
+    /* The player sentence can wrap between "You have" and the percentage,
+       so recognize its opening as well as the complete phrase. */
+    if (containsTextIgnoreCase(line, "you have")) return 2;
+    /* The enemy sentence explicitly names the player as its target.  A narrow
+       portrait column can wrap before "you", so the shared phrase is enough
+       when no player opener is present. */
+    if (containsTextIgnoreCase(line, "chance to hit")) return 1;
+    return 0;
+}
+
+static boolean findPercentTokenAfter(const char *line, int from,
+                                     int *startOut, int *lengthOut) {
+    if (!line) return false;
+    for (int i = max(0, from); line[i]; i++) {
+        if (!isdigit((unsigned char)line[i])) continue;
+        int end = i;
+        while (isdigit((unsigned char)line[end])) end++;
+        if (line[end] == '%') {
+            if (startOut) *startOut = i;
+            if (lengthOut) *lengthOut = end - i + 1;
+            return true;
+        }
+        i = end;
+    }
+    return false;
+}
+
+static boolean findHitCountToken(const char *line, int *startOut,
+                                 int *lengthOut) {
+    if (!line) return false;
+    int lineLength = (int)strlen(line);
+    for (int i = 0; i + 3 < lineLength; i++) {
+        if (tolower((unsigned char)line[i]) != 'h'
+            || tolower((unsigned char)line[i + 1]) != 'i'
+            || tolower((unsigned char)line[i + 2]) != 't'
+            || tolower((unsigned char)line[i + 3]) != 's') {
+            continue;
+        }
+        int digitEnd = i;
+        while (digitEnd > 0 && isspace((unsigned char)line[digitEnd - 1])) {
+            digitEnd--;
+        }
+        int digitStart = digitEnd;
+        while (digitStart > 0
+               && isdigit((unsigned char)line[digitStart - 1])) {
+            digitStart--;
+        }
+        if (digitStart < digitEnd) {
+            if (startOut) *startOut = digitStart;
+            if (lengthOut) *lengthOut = digitEnd - digitStart;
+            return true;
+        }
+    }
+    return false;
+}
+
 static int drawWrappedTextPageStyled(SDL_Renderer *renderer, const char *source,
                                      const SDL_Rect *rect, int requestedPage,
                                      SDL_Color color, boolean centered,
@@ -2259,8 +3550,17 @@ static int drawWrappedTextPageStyled(SDL_Renderer *renderer, const char *source,
     const char *cursor = cleaned;
     int lineNumber = 0;
     int firstLine = page * linesPerPage;
+    int combatChanceKind = 0;
     while (cursor && cursor[0] && lineNumber < firstLine + linesPerPage) {
         cursor = nextWrappedLine(cursor, line, sizeof(line), maxChars);
+        if (!line[0]) {
+            combatChanceKind = 0;
+        } else {
+            int detectedChanceKind = textHitChanceKind(line);
+            if (detectedChanceKind) {
+                combatChanceKind = detectedChanceKind;
+            }
+        }
         if (lineNumber >= firstLine) {
             int y = rect->y + 4 + (lineNumber - firstLine) * glyphLineHeight(scale);
             if (!line[0] && messageArchivePresentation()) {
@@ -2279,6 +3579,7 @@ static int drawWrappedTextPageStyled(SDL_Renderer *renderer, const char *source,
                 SDL_RenderFillRect(renderer, &marker);
             }
             boolean heading = accentHeadings && isTextSectionHeading(line);
+            int hitChanceKind = outlined ? combatChanceKind : 0;
             SDL_Color lineColor = color;
             if (heading) {
                 lineColor = outlined
@@ -2295,17 +3596,68 @@ static int drawWrappedTextPageStyled(SDL_Renderer *renderer, const char *source,
             int textWidth = labelPixelWidth((int)strlen(line), scale);
             int x = centered ? rect->x + max(4, (rect->w - textWidth) / 2)
                              : rect->x + 4;
-            if (heading) {
-                SDL_Rect marker = {
-                    x, y + 8 * scale - max(2, scale / 2),
-                    min(textWidth, rect->w / 3), max(2, scale / 2)
-                };
-                SDL_SetRenderDrawColor(renderer, 83, 141, 147, 180);
-                SDL_RenderFillRect(renderer, &marker);
+            int statStarts[4];
+            int statLengths[4];
+            int statCount = 0;
+            if (hitChanceKind) {
+                int search = 0;
+                while (statCount < 3) {
+                    int tokenStart = -1;
+                    int tokenLength = 0;
+                    if (!findPercentTokenAfter(line, search, &tokenStart,
+                                               &tokenLength)) {
+                        break;
+                    }
+                    statStarts[statCount] = tokenStart;
+                    statLengths[statCount] = tokenLength;
+                    statCount++;
+                    search = tokenStart + tokenLength;
+                }
+                if (statCount < 4) {
+                    int hitStart = -1;
+                    int hitLength = 0;
+                    if (findHitCountToken(line, &hitStart, &hitLength)) {
+                        statStarts[statCount] = hitStart;
+                        statLengths[statCount] = hitLength;
+                        statCount++;
+                    }
+                }
+            }
+            if (statCount > 0) {
+                SDL_Color accent = hitChanceKind == 1
+                    ? (SDL_Color){ 247, 145, 116, 255 }
+                    : (SDL_Color){ 145, 229, 161, 255 };
+                /* Emphasize every combat stat in the sentence, including
+                 * damage percentage and expected hit count.  The prose stays
+                 * at its normal color so the two sides remain readable at a
+                 * glance without turning the whole sentence into a banner. */
+                for (int stat = 0; stat < statCount; stat++) {
+                    SDL_Rect statHighlight = {
+                        x + statStarts[stat] * glyphAdvance(scale) - 2,
+                        y - 2,
+                        statLengths[stat] * glyphAdvance(scale) + 3,
+                        glyphLineHeight(scale) + 3
+                    };
+                    SDL_SetRenderDrawColor(renderer,
+                                           (Uint8)(accent.r / 8),
+                                           (Uint8)(accent.g / 8),
+                                           (Uint8)(accent.b / 8), 92);
+                    SDL_RenderFillRect(renderer, &statHighlight);
+                }
             }
             setGlyphColor(renderer, lineColor);
             for (int i = 0; line[i]; i++) {
                 if (!isspace((unsigned char)line[i])) {
+                    SDL_Color glyphColor = lineColor;
+                    for (int stat = 0; stat < statCount; stat++) {
+                        if (i >= statStarts[stat]
+                            && i < statStarts[stat] + statLengths[stat]) {
+                            glyphColor = hitChanceKind == 1
+                                ? (SDL_Color){ 247, 145, 116, 255 }
+                                : (SDL_Color){ 145, 229, 161, 255 };
+                            break;
+                        }
+                    }
                     if (outlined) {
                         SDL_Color outlineColor = { 0, 0, 0, 245 };
                         int outline = max(2, scale / 2);
@@ -2319,10 +3671,15 @@ static int drawWrappedTextPageStyled(SDL_Renderer *renderer, const char *source,
                                 }
                             }
                         }
-                        setGlyphColor(renderer, lineColor);
+                        setGlyphColor(renderer, glyphColor);
+                    } else {
+                        setGlyphColor(renderer, glyphColor);
                     }
                     drawGlyph(renderer, line[i], x + i * glyphAdvance(scale), y, scale);
                 }
+            }
+            if (combatChanceKind && strchr(line, '.')) {
+                combatChanceKind = 0;
             }
         }
         lineNumber++;
@@ -2405,8 +3762,78 @@ static void drawLayeredPanel(SDL_Renderer *renderer, const SDL_Rect *rect,
     SDL_RenderFillRect(renderer, &rail);
 }
 
+static void drawTitleMenuBackdrop(SDL_Renderer *renderer, const SDL_Rect *safe) {
+    /* The desktop title screen is deliberately theatrical: a black field
+       opens onto a blocky violet-to-ember glow.  Build it from large opaque
+       rectangles rather than a smooth gradient so it keeps Brogue's old
+       low-resolution character on high-density phones. */
+    setRenderColor(renderer, (SDL_Color){ 1, 2, 4, 255 });
+    SDL_RenderFillRect(renderer, safe);
+
+    int cell = max(12, min(32, safe->w / 42));
+    int columns = (safe->w + cell - 1) / cell;
+    int rows = (safe->h + cell - 1) / cell;
+    Uint32 phase = SDL_GetTicks() / 170;
+    int center = columns / 2;
+    for (int row = 0; row < rows; row++) {
+        int y = safe->y + row * cell;
+        int rowHeight = min(cell, safe->y + safe->h - y);
+        if (rowHeight <= 0) continue;
+        for (int column = 0; column < columns; column++) {
+            int x = safe->x + column * cell;
+            int width = min(cell, safe->x + safe->w - x);
+            if (width <= 0) continue;
+
+            int vertical = row * 255 / max(1, rows - 1);
+            int distance = abs(column - center) * 255 / max(1, center);
+            int edgeFade = clampInt(255 - distance * 3 / 2, 0, 255);
+            int noise = (column * 97 + row * 193
+                         + (int)phase * (3 + (column & 3))) & 63;
+            int intensity = clampInt(edgeFade - noise + 28, 0, 220);
+            SDL_Color base;
+            if (vertical < 78) {
+                base = (SDL_Color){ 89, 62, 157, 255 };
+            } else if (vertical < 150) {
+                base = (SDL_Color){ 132, 47, 113, 255 };
+            } else if (vertical < 212) {
+                base = (SDL_Color){ 177, 53, 67, 255 };
+            } else {
+                base = (SDL_Color){ 214, 89, 35, 255 };
+            }
+            if (vertical > 218 && abs(column - center) < max(2, columns / 9)) {
+                base = (SDL_Color){ 245, 157, 54, 255 };
+            }
+            SDL_Rect tile = { x, y, width + 1, rowHeight + 1 };
+            setRenderColor(renderer, (SDL_Color){ base.r, base.g, base.b,
+                                                  (Uint8)intensity });
+            SDL_RenderFillRect(renderer, &tile);
+        }
+    }
+
+    /* Keep the title side calmer than the central glow, and add a few
+       stepped flame tongues at the bottom like the original screenshot. */
+    int flameBase = safe->y + safe->h * 92 / 100;
+    int tongueWidth = max(cell, safe->w / 18);
+    for (int i = -4; i <= 4; i++) {
+        int x = safe->x + safe->w / 2 + i * tongueWidth * 2;
+        int height = safe->h / 16 + ((i * i + 3) % 5) * cell;
+        SDL_Rect tongue = { x, flameBase - height, tongueWidth, height };
+        setRenderColor(renderer, (SDL_Color){ 232, 105, 37,
+                                              (Uint8)(70 + (4 - abs(i)) * 16) });
+        SDL_RenderFillRect(renderer, &tongue);
+    }
+}
+
 static void drawDungeonBackdrop(SDL_Renderer *renderer, const SDL_Rect *safe,
                                 boolean hero) {
+    /* Brogue's desktop title screen is a black field with a low, warm flame
+     * bed. Keep the gameplay/menu shell grid for secondary screens, but give
+     * the Android home screen that same quiet, old-school silhouette. */
+    if (hero) {
+        drawTitleMenuBackdrop(renderer, safe);
+        return;
+    }
+
     setRenderColor(renderer, (SDL_Color){ 4, 8, 12, 255 });
     SDL_RenderFillRect(renderer, safe);
 
@@ -2491,6 +3918,79 @@ static void drawMenuHeader(SDL_Renderer *renderer, const char *title,
     SDL_Rect seal = { center - 5, lineY - 5, 10, 10 };
     setRenderColor(renderer, (SDL_Color){ 208, 166, 78, 220 });
     SDL_RenderDrawRect(renderer, &seal);
+}
+
+static void drawClassicMainMenuTitle(SDL_Renderer *renderer, const char *title,
+                                     const SDL_Rect *rect) {
+    if (!title || !rect || rect->w <= 0 || rect->h <= 0) return;
+
+    /* The original title is an almost-black wordmark laid over the bright
+       flame field.  A one-cell shadow keeps it legible without introducing a
+       modern card or banner around it. */
+    SDL_Rect shadow = *rect;
+    shadow.x += max(2, rect->h / 28);
+    shadow.y += max(3, rect->h / 24);
+    drawDisplayLabel(renderer, title, &shadow, (SDL_Color){ 0, 0, 0, 200 },
+                     true, 18);
+    drawDisplayLabel(renderer, title, rect, (SDL_Color){ 2, 2, 5, 255 },
+                     true, 18);
+}
+
+static void drawClassicMainMenuRow(SDL_Renderer *renderer,
+                                   const brogueButton *button,
+                                   const SDL_Rect *rect, boolean enabled,
+                                   boolean active, int index, int density10) {
+    if (!button || !rect || rect->w <= 0 || rect->h <= 0) return;
+
+    SDL_Rect row = *rect;
+    if (active) row.y += min(2, max(1, row.h / 28));
+    SDL_Color accent = enabled ? buttonAccent(button->text)
+                               : (SDL_Color){ 58, 61, 58, 200 };
+    SDL_Color text = enabled
+        ? (active ? (SDL_Color){ 246, 236, 190, 255 }
+                  : (SDL_Color){ 223, 222, 199, 255 })
+        : (SDL_Color){ 84, 88, 83, 220 };
+
+    /* Thin rules and a small rail echo the desktop text menu without
+     * turning every choice into a large Android card. */
+    SDL_Rect wash = { row.x + mobileDp(12, density10), row.y + 3,
+                      max(1, row.w - mobileDp(24, density10)),
+                      max(1, row.h - 6) };
+    setRenderColor(renderer, active ? (SDL_Color){ 56, 30, 30, 220 }
+                                   : (SDL_Color){ 4, 4, 10, 220 });
+    SDL_RenderFillRect(renderer, &wash);
+    setRenderColor(renderer, (SDL_Color){ accent.r, accent.g, accent.b,
+                                          active ? 235 : 170 });
+    SDL_RenderDrawLine(renderer, wash.x, wash.y,
+                       wash.x + wash.w, wash.y);
+    SDL_RenderDrawLine(renderer, wash.x, wash.y + wash.h - 1,
+                       wash.x + wash.w, wash.y + wash.h - 1);
+    SDL_Rect rail = { wash.x, wash.y + 4, max(2, mobileDp(2, density10)),
+                      max(1, wash.h - 8) };
+    SDL_RenderFillRect(renderer, &rail);
+
+    SDL_Rect labelRect = row;
+    labelRect.x += mobileDp(22, density10);
+    labelRect.w -= mobileDp(44, density10);
+    drawDisplayLabel(renderer, button->text, &labelRect, text, true, 7);
+
+    /* Brogue marks submenu entries with a left-facing triangle. The symbol
+     * is intentionally subtle on touch so it reads as navigation, not as a
+     * second button. */
+    if (enabled && index < 3) {
+        int size = max(4, min(9, row.h / 8));
+        int centerY = row.y + row.h / 2;
+        int triangleX = wash.x + mobileDp(8, density10);
+        for (int y = 0; y < size; y++) {
+            int span = y <= size / 2 ? y + 1 : size - y;
+            setRenderColor(renderer, (SDL_Color){ accent.r, accent.g,
+                                                  accent.b,
+                                                  active ? 230 : 165 });
+            SDL_Rect mark = { triangleX + size / 2 - span,
+                              centerY - size / 2 + y, span, 1 };
+            SDL_RenderFillRect(renderer, &mark);
+        }
+    }
 }
 
 static void drawClassicMenuHeader(SDL_Renderer *renderer, const char *title,
@@ -2635,7 +4135,7 @@ static void drawCompactListButton(SDL_Renderer *renderer, const SDL_Rect *rect,
 
 /* Literal 12x12 silhouettes keep the side rail readable without relying on
  * abstract decoration: d-pad, magnifier, backpack, information, eye, tools. */
-static const char *categoryIconRows[MOBILE_CATEGORY_COUNT][12] = {
+static const char *categoryIconRows[MOBILE_ICON_COUNT][12] = {
     {
         ".....33.....", "....2332....", "...223322...", ".....22.....",
         ".....22.....", "322222222223", "332222222233", ".....22.....",
@@ -2668,31 +4168,33 @@ static const char *categoryIconRows[MOBILE_CATEGORY_COUNT][12] = {
     }
 };
 
-static const SDL_Color categoryPrimary[MOBILE_CATEGORY_COUNT] = {
+static const SDL_Color categoryPrimary[MOBILE_ICON_COUNT] = {
     { 92, 151, 93, 255 }, { 80, 151, 166, 255 }, { 184, 126, 55, 255 },
     { 104, 112, 177, 255 }, { 67, 132, 174, 255 }, { 146, 137, 111, 255 }
 };
 
-static const SDL_Color categoryHighlight[MOBILE_CATEGORY_COUNT] = {
+static const SDL_Color categoryHighlight[MOBILE_ICON_COUNT] = {
     { 157, 211, 128, 255 }, { 172, 226, 229, 255 }, { 238, 190, 82, 255 },
     { 181, 191, 235, 255 }, { 140, 205, 226, 255 }, { 219, 211, 176, 255 }
 };
 
-static const SDL_Color categoryShadow[MOBILE_CATEGORY_COUNT] = {
+static const SDL_Color categoryShadow[MOBILE_ICON_COUNT] = {
     { 38, 78, 49, 255 }, { 35, 78, 89, 255 }, { 84, 55, 29, 255 },
     { 43, 47, 91, 255 }, { 29, 64, 92, 255 }, { 64, 60, 51, 255 }
 };
 
 static void drawCategoryIcon(SDL_Renderer *renderer, int category,
                              const SDL_Rect *rect, boolean active, boolean pressed) {
-    category = clampInt(category, 0, MOBILE_CATEGORY_COUNT - 1);
+    ensureMobileLayoutLoaded();
+    category = clampInt(category, 0, mobileCategoryCount - 1);
+    int icon = clampInt(categoryIcons[category], 0, MOBILE_ICON_COUNT - 1);
     int iconAreaHeight = rect->h * 68 / 100;
     int scale = max(2, min(rect->w / 15, iconAreaHeight / 14));
     int iconSize = 12 * scale;
     int x = rect->x + (rect->w - iconSize) / 2;
     int y = rect->y + max(4, (iconAreaHeight - iconSize) / 2);
     SDL_Color colors[3] = {
-        categoryShadow[category], categoryPrimary[category], categoryHighlight[category]
+        categoryShadow[icon], categoryPrimary[icon], categoryHighlight[icon]
     };
     if (!active && !pressed) {
         for (int i = 0; i < 3; i++) {
@@ -2706,7 +4208,7 @@ static void drawCategoryIcon(SDL_Renderer *renderer, int category,
     SDL_Rect pixel = { x, y, scale, scale };
     for (int row = 0; row < 12; row++) {
         for (int col = 0; col < 12; col++) {
-            char value = categoryIconRows[category][row][col];
+            char value = categoryIconRows[icon][row][col];
             if (value < '1' || value > '3') continue;
             SDL_Color color = colors[value - '1'];
             SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, color.a);
@@ -2721,8 +4223,9 @@ static void drawPadLabel(SDL_Renderer *renderer, int index, const SDL_Rect *rect
     boolean inspecting = mobileInspectionActive() || targetingMode;
     const char *label;
     char zoomLabel[24];
+    int movementCategory = mobileMovementCategoryIndex();
     if (targetingMode) {
-        label = padLabels[0][index];
+        label = padLabels[movementCategory][index];
     } else if (rogue.playbackMode && activeCategory == 0) {
         static const char *playbackLabels[9] = {
             "Prev", "Faster", "Next", "Prev turn", "Pause", "Next turn", "Inv", "Slower", "Help"
@@ -2730,28 +4233,538 @@ static void drawPadLabel(SDL_Renderer *renderer, int index, const SDL_Rect *rect
         label = playbackLabels[index];
         if (index == 4) label = rogue.playbackPaused ? "Play" : "Pause";
     } else {
-        label = inspecting ? padLabels[0][index]
+        label = inspecting ? padLabels[movementCategory][index]
                            : padLabels[activeCategory][index];
     }
-    if (!inspecting && activeCategory == 4 && index == 3) {
+    char padKey = keyForPad(index);
+    if (!inspecting && padKey == MOBILE_ZOOM_KEY) {
         snprintf(zoomLabel, sizeof(zoomLabel), "Zoom %.2fx", mobileZoomFactor());
         label = zoomLabel;
     }
-    if (!inspecting && activeCategory == 5 && index == 3) {
-        label = mobileLandscapeControllerLeft ? "To Right" : "To Left";
+    if (!inspecting && padKey == MOBILE_SWAP_KEY) {
+        label = mobileLandscapeControllerEffectiveLeft ? "To Right" : "To Left";
     }
-    if (!inspecting && activeCategory == 5 && index == 1 && !WIZARD_MODE) {
+    if (!inspecting && padKey == MOBILE_ENEMY_FEED_KEY) {
+        ensureEnemyFeedLoaded();
+        label = enemyFeedEnabled ? "Feed On" : "Feed Off";
+    }
+    if (!inspecting && padKey == CREATE_ITEM_MONSTER_KEY && !WIZARD_MODE) {
         label = "";
     }
     if (inspecting && index == 4) label = "Select";
     boolean enabled = keyForPad(index) != 0;
-    boolean isCenter = index == 4 && (activeCategory == 0 || inspecting);
+    boolean isCenter = index == 4 && (mobileCategoryIsMovement(activeCategory) || inspecting);
     SDL_Color labelColor = padPressed == index
         ? (SDL_Color){ 235, 249, 250, 255 }
         : (!enabled ? (SDL_Color){ 59, 72, 75, 255 }
                     : (isCenter ? (SDL_Color){ 222, 218, 184, 255 }
                                 : (SDL_Color){ 190, 219, 218, 255 }));
     drawControlLabel(renderer, label, rect, labelColor, true);
+}
+
+typedef struct mobileEnemyFeedEntry {
+    creature *monster;
+    item *item;
+    int distance;
+    boolean isItem;
+} mobileEnemyFeedEntry;
+
+static void drawOutlinedFeedLine(SDL_Renderer *renderer, const char *line,
+                                 const SDL_Rect *rect, int scale,
+                                 SDL_Color baseColor, int rangeCount,
+                                 const int *rangeStarts, const int *rangeLengths,
+                                 const SDL_Color *rangeColors) {
+    if (!line || !rect || rect->w <= 0 || rect->h <= 0) return;
+    int advance = glyphAdvance(scale);
+    int visible = min((int)strlen(line), max(1, (rect->w - 4) / advance));
+    int y = rect->y + max(0, (rect->h - glyphDrawHeight(scale)) / 2);
+    int outline = max(1, scale / 2);
+    for (int i = 0; i < visible; i++) {
+        if (isspace((unsigned char)line[i])) continue;
+        SDL_Color glyphColor = baseColor;
+        for (int range = 0; range < rangeCount; range++) {
+            if (i >= rangeStarts[range]
+                && i < rangeStarts[range] + rangeLengths[range]) {
+                glyphColor = rangeColors[range];
+                break;
+            }
+        }
+        setGlyphColor(renderer, (SDL_Color){ 0, 0, 0, 245 });
+        for (int oy = -outline; oy <= outline; oy++) {
+            for (int ox = -outline; ox <= outline; ox++) {
+                if (ox || oy) {
+                    drawGlyph(renderer, line[i], rect->x + i * advance + ox,
+                              y + oy, scale);
+                }
+            }
+        }
+        setGlyphColor(renderer, glyphColor);
+        drawGlyph(renderer, line[i], rect->x + i * advance, y, scale);
+    }
+}
+
+static SDL_Color mobileFeedColor(const color *source, SDL_Color fallback) {
+    if (!source) return fallback;
+    return (SDL_Color){
+        (Uint8)clampInt(source->red * 255 / 100, 0, 255),
+        (Uint8)clampInt(source->green * 255 / 100, 0, 255),
+        (Uint8)clampInt(source->blue * 255 / 100, 0, 255),
+        255
+    };
+}
+
+static void drawFeedIcon(SDL_Renderer *renderer, enum displayGlyph glyph,
+                         const color *source, const SDL_Rect *rect, int scale,
+                         SDL_Color fallback) {
+    if (!rect || rect->w <= 0 || rect->h <= 0) return;
+
+    /* Use the exact mapping used by sdl2-platform.c.  A displayGlyph is a
+       sprite catalog index in tile mode, not a character code; duplicating
+       that mapping here was what turned a jackal into a tiny `6`. */
+    int spriteIndex = graphicsGlyphIndex(glyph);
+    if (spriteIndex >= 256) {
+        SDL_Rect tileRect = *rect;
+        int enlargedHeight = max(rect->h,
+                                 (int)round(rect->h * MOBILE_FEED_ICON_MAGNIFICATION));
+        int enlargedWidth = max(rect->w,
+                                (int)round(rect->w * MOBILE_FEED_ICON_MAGNIFICATION));
+        tileRect.h = enlargedHeight;
+        tileRect.w = min(enlargedWidth,
+                         max(1, (int)round(tileRect.h * MOBILE_TILE_ASPECT)));
+        tileRect.x = rect->x + (rect->w - tileRect.w) / 2;
+        tileRect.y = rect->y + (rect->h - tileRect.h) / 2;
+        SDL_Color tileColor = mobileFeedColor(source, fallback);
+        if (drawTileSprite(renderer, spriteIndex, tileColor, &tileRect)) {
+            return;
+        }
+    }
+
+    int x = rect->x;
+    int y = rect->y + max(0, (rect->h - glyphDrawHeight(scale)) / 2);
+    int outline = max(1, scale / 2);
+    unsigned int unicode = glyph < 128 ? (unsigned int)glyph
+                                       : glyphToUnicode(glyph);
+    char glyphChar = unicode < 256 ? (char)unicode : '?';
+    setGlyphColor(renderer, (SDL_Color){ 0, 0, 0, 245 });
+    for (int oy = -outline; oy <= outline; oy++) {
+        for (int ox = -outline; ox <= outline; ox++) {
+            if (ox || oy) drawGlyph(renderer, glyphChar, x + ox, y + oy, scale);
+        }
+    }
+    setGlyphColor(renderer, mobileFeedColor(source, fallback));
+    drawGlyph(renderer, glyphChar, x, y, scale);
+}
+
+static void drawFeedMapIcon(SDL_Renderer *renderer, pos location,
+                            boolean itemAtPlayer, const item *theItem,
+                            const SDL_Rect *rect, int scale,
+                            SDL_Color fallback) {
+    enum displayGlyph glyph = theItem ? theItem->displayChar : G_PLAYER;
+    const color *foreground = theItem ? theItem->foreColor : NULL;
+    color cellForeground, cellBackground;
+    if (coordinatesAreInMap(location.x, location.y)
+        && !(itemAtPlayer && posEq(location, player.loc))) {
+        getCellAppearance(location, &glyph, &cellForeground, &cellBackground);
+        foreground = &cellForeground;
+    }
+
+    drawFeedIcon(renderer, glyph, foreground, rect, scale, fallback);
+}
+
+static void drawFeedProgressBar(SDL_Renderer *renderer, const SDL_Rect *rect,
+                                const char *label, short current, short maximum,
+                                SDL_Color fillColor, int scale) {
+    if (!rect || !label || rect->w <= 0 || rect->h <= 0) return;
+    int gap = glyphAdvance(scale);
+    int labelWidth = labelPixelWidth((int)strlen(label), scale) + gap;
+    int trackX = min(rect->x + labelWidth, rect->x + rect->w - 1);
+    int availableTrackW = max(1, rect->x + rect->w - trackX);
+    int trackW = min(availableTrackW, mobileDp(150,
+        mobileDensity10(layout.safeArea.w, layout.safeArea.h)));
+    int trackH = max(4, min(rect->h / 2, mobileDp(8,
+        mobileDensity10(layout.safeArea.w, layout.safeArea.h))));
+    int trackY = rect->y + (rect->h - trackH) / 2;
+    drawOutlinedFeedLine(renderer, label, rect, scale,
+                         (SDL_Color){ 197, 211, 202, 255 }, 0,
+                         NULL, NULL, NULL);
+    SDL_Rect track = { trackX, trackY, trackW, trackH };
+    setRenderColor(renderer, (SDL_Color){ 18, 28, 31, 230 });
+    SDL_RenderFillRect(renderer, &track);
+    int safeMaximum = max(1, maximum);
+    SDL_Rect fill = track;
+    fill.w = clampInt((int)((int64_t)track.w * max(0, current)
+                            / safeMaximum), 0, track.w);
+    setRenderColor(renderer, fillColor);
+    if (fill.w > 0) SDL_RenderFillRect(renderer, &fill);
+    setRenderColor(renderer, (SDL_Color){ 103, 130, 127, 220 });
+    SDL_RenderDrawRect(renderer, &track);
+}
+
+static void insertEnemyFeedEntry(mobileEnemyFeedEntry *entries, int *count,
+                                  int capacity, creature *monster, item *theItem,
+                                  int distance) {
+    if (!entries || !count || capacity <= 0) return;
+    int insert = 0;
+    while (insert < *count && entries[insert].distance <= distance) insert++;
+    if (insert >= capacity) return;
+    if (*count < capacity) (*count)++;
+    for (int move = *count - 1; move > insert; move--) {
+        entries[move] = entries[move - 1];
+    }
+    entries[insert].monster = monster;
+    entries[insert].item = theItem;
+    entries[insert].distance = distance;
+    entries[insert].isItem = theItem != NULL;
+}
+
+static int collectEnemyFeedEntries(mobileEnemyFeedEntry *entries, int capacity) {
+    if (!entries || capacity <= 0) return 0;
+    int count = 0;
+    if (monsters) {
+        for (creatureIterator it = iterateCreatures(monsters);
+             hasNextCreature(it);) {
+            creature *monst = nextCreature(&it);
+            if (!monst || monst->currentHP <= 0
+                || (monst->info.flags & MONST_NOT_LISTED_IN_SIDEBAR)
+                || (!canDirectlySeeMonster(monst)
+                    && !canSeeMonster(monst)
+                    && !rogue.playbackOmniscience)) {
+                continue;
+            }
+            int dx = player.loc.x - monst->loc.x;
+            int dy = player.loc.y - monst->loc.y;
+            insertEnemyFeedEntry(entries, &count, capacity, monst, NULL,
+                                 dx * dx + dy * dy);
+        }
+    }
+    for (item *theItem = floorItems ? floorItems->nextItem : NULL;
+         theItem; theItem = theItem->nextItem) {
+        if (!coordinatesAreInMap(theItem->loc.x, theItem->loc.y)
+            || (!playerCanDirectlySee(theItem->loc.x, theItem->loc.y)
+                && !playerCanSeeOrSense(theItem->loc.x, theItem->loc.y)
+                && !rogue.playbackOmniscience)) {
+            continue;
+        }
+        int dx = player.loc.x - theItem->loc.x;
+        int dy = player.loc.y - theItem->loc.y;
+        insertEnemyFeedEntry(entries, &count, capacity, NULL, theItem,
+                             dx * dx + dy * dy);
+    }
+    return count;
+}
+
+static void mobileFeedAppend(char *destination, size_t destinationSize,
+                             const char *text) {
+    if (!destination || !text || destinationSize == 0) return;
+    size_t used = strlen(destination);
+    if (used + 1 >= destinationSize) return;
+    snprintf(destination + used, destinationSize - used, "%s", text);
+}
+
+static void mobileFeedBehaviorLabel(creature *monst, char *destination,
+                                    size_t destinationSize) {
+    destination[0] = '\0';
+    if (!monst) return;
+    if (monst->wasNegated && monst->newPowerCount == monst->totalPowerCount
+        && (!player.status[STATUS_HALLUCINATING]
+            || rogue.playbackOmniscience)) {
+        snprintf(destination, destinationSize, "NEGATED");
+    } else if (monst->info.flags & MONST_INANIMATE) {
+        return;
+    } else if (monst->bookkeepingFlags & MB_CAPTIVE) {
+        snprintf(destination, destinationSize, "CAPTIVE");
+    } else if ((monst->info.flags & MONST_RESTRICTED_TO_LIQUID)
+               && !cellHasTMFlag(monst->loc, TM_ALLOWS_SUBMERGING)) {
+        snprintf(destination, destinationSize, "HELPLESS");
+    } else if (monst->creatureState == MONSTER_SLEEPING) {
+        snprintf(destination, destinationSize, "SLEEPING");
+    } else if (monst->creatureState == MONSTER_ALLY) {
+        snprintf(destination, destinationSize, "ALLY");
+    } else if (monst->creatureState == MONSTER_FLEEING) {
+        snprintf(destination, destinationSize, "FLEEING");
+    } else if (monst->creatureState == MONSTER_WANDERING) {
+        if ((monst->bookkeepingFlags & MB_FOLLOWER) && monst->leader
+            && (monst->leader->info.flags & MONST_IMMOBILE)) {
+            snprintf(destination, destinationSize, "WORSHIPING");
+        } else if ((monst->bookkeepingFlags & MB_FOLLOWER) && monst->leader
+                   && (monst->leader->bookkeepingFlags & MB_CAPTIVE)) {
+            snprintf(destination, destinationSize, "GUARDING");
+        } else {
+            snprintf(destination, destinationSize, "WANDERING");
+        }
+    } else if (monst->ticksUntilTurn
+               > max(0, player.ticksUntilTurn) + player.movementSpeed) {
+        snprintf(destination, destinationSize, "OFF BALANCE");
+    } else if (monst->creatureState == MONSTER_TRACKING_SCENT) {
+        snprintf(destination, destinationSize, "HUNTING");
+    }
+}
+
+static void mobileFeedStatusSummary(creature *monst, char *destination,
+                                    size_t destinationSize) {
+    destination[0] = '\0';
+    if (!monst || (player.status[STATUS_HALLUCINATING]
+                  && !rogue.playbackOmniscience)) return;
+    for (short status = 0; status < NUMBER_OF_STATUS_EFFECTS; status++) {
+        if (monst->status[status] <= 0) continue;
+        char statusText[64];
+        statusText[0] = '\0';
+        if (status == STATUS_WEAKENED) {
+            snprintf(statusText, sizeof(statusText), "WEAKENED %d",
+                     monst->weaknessAmount);
+        } else if (status == STATUS_LEVITATING) {
+            snprintf(statusText, sizeof(statusText), "FLYING");
+        } else if (status == STATUS_POISONED) {
+            boolean fatal = monst->status[status] * monst->poisonAmount
+                            >= monst->currentHP;
+            if (monst->poisonAmount == 1) {
+                snprintf(statusText, sizeof(statusText), "%s",
+                         fatal ? "FATAL POISON" : "POISONED");
+            } else {
+                snprintf(statusText, sizeof(statusText), "%s X%d",
+                         fatal ? "FATAL POISON" : "POISONED",
+                         monst->poisonAmount);
+            }
+        } else if (statusEffectCatalog[status].name[0]) {
+            snprintf(statusText, sizeof(statusText), "%s %d",
+                     statusEffectCatalog[status].name, monst->status[status]);
+        }
+        if (!statusText[0]) continue;
+        if (destination[0]) mobileFeedAppend(destination, destinationSize, "/");
+        mobileFeedAppend(destination, destinationSize, statusText);
+    }
+}
+
+static void mobileFeedExtraSummary(creature *monst, char *destination,
+                                   size_t destinationSize) {
+    destination[0] = '\0';
+    if (!monst) return;
+    if (monst->mutationIndex >= 0
+        && (!player.status[STATUS_HALLUCINATING]
+            || rogue.playbackOmniscience)) {
+        mobileFeedAppend(destination, destinationSize, "MUTATION ");
+        mobileFeedAppend(destination, destinationSize,
+                         mutationCatalog[monst->mutationIndex].title);
+    }
+    if (monst->carriedItem) {
+        if (destination[0]) mobileFeedAppend(destination, destinationSize, "/");
+        mobileFeedAppend(destination, destinationSize, "CARRIES ITEM");
+    }
+}
+
+static void mobileFeedTraitSummary(creature *monst, char *destination,
+                                   size_t destinationSize) {
+    destination[0] = '\0';
+    if (!monst || (player.status[STATUS_HALLUCINATING]
+                  && !rogue.playbackOmniscience)) return;
+    if (monst->info.flags & MONST_INVULNERABLE) {
+        mobileFeedAppend(destination, destinationSize, "INVULNERABLE");
+    }
+    if (monst->info.flags & MONST_IMMUNE_TO_WEAPONS) {
+        if (destination[0]) mobileFeedAppend(destination, destinationSize, "/");
+        mobileFeedAppend(destination, destinationSize, "IMMUNE WEAPONS");
+    }
+    if ((monst->info.flags & MONST_IMMUNE_TO_FIRE)
+        || monst->status[STATUS_IMMUNE_TO_FIRE] > 0) {
+        if (destination[0]) mobileFeedAppend(destination, destinationSize, "/");
+        mobileFeedAppend(destination, destinationSize, "IMMUNE FIRE");
+    }
+    if (monst->info.flags & MONST_IMMUNE_TO_WEBS) {
+        if (destination[0]) mobileFeedAppend(destination, destinationSize, "/");
+        mobileFeedAppend(destination, destinationSize, "IMMUNE WEBS");
+    }
+    if (monst->info.flags & MONST_IMMUNE_TO_WATER) {
+        if (destination[0]) mobileFeedAppend(destination, destinationSize, "/");
+        mobileFeedAppend(destination, destinationSize, "WATER SAFE");
+    }
+    if (monst->info.flags & MONST_FIERY) {
+        if (destination[0]) mobileFeedAppend(destination, destinationSize, "/");
+        mobileFeedAppend(destination, destinationSize, "FIERY");
+    }
+    if (monst->info.flags & MONST_INVISIBLE) {
+        if (destination[0]) mobileFeedAppend(destination, destinationSize, "/");
+        mobileFeedAppend(destination, destinationSize, "INVISIBLE");
+    }
+    if (monst->info.flags & MONST_FLIES) {
+        if (destination[0]) mobileFeedAppend(destination, destinationSize, "/");
+        mobileFeedAppend(destination, destinationSize, "FLYING");
+    }
+    if (monst->info.abilityFlags & MA_POISONS) {
+        if (destination[0]) mobileFeedAppend(destination, destinationSize, "/");
+        mobileFeedAppend(destination, destinationSize, "POISON");
+    }
+    if (monst->info.abilityFlags & MA_HIT_BURN) {
+        if (destination[0]) mobileFeedAppend(destination, destinationSize, "/");
+        mobileFeedAppend(destination, destinationSize, "BURNING HIT");
+    }
+    if ((monst->info.flags & MONST_REFLECT_50)
+        || (monst->info.abilityFlags & MA_REFLECT_100)) {
+        if (destination[0]) mobileFeedAppend(destination, destinationSize, "/");
+        mobileFeedAppend(destination, destinationSize, "REFLECTS BOLTS");
+    }
+}
+
+static void drawEnemyFeedOverlay(SDL_Renderer *renderer, int margin,
+                                 boolean reserveMessageSpace) {
+    ensureEnemyFeedLoaded();
+    if (!enemyFeedEnabled || !rogue.gameInProgress) return;
+    if (mobileInspectionActive() || targetingMode) return;
+
+    mobileEnemyFeedEntry entries[5];
+    int capacity = layout.portrait ? 3 : 4;
+    int count = collectEnemyFeedEntries(entries, capacity);
+    if (count <= 0) return;
+
+    int density10 = mobileDensity10(layout.safeArea.w, layout.safeArea.h);
+    int feedWidth = layout.portrait
+        ? min(layout.gameArea.w - 2 * margin, mobileDp(236, density10))
+        : min(layout.gameArea.w * 36 / 100, mobileDp(300, density10));
+    feedWidth = max(mobileDp(190, density10), feedWidth);
+    int scale = clampInt(feedWidth / 175, 2, 3);
+    int lineHeight = glyphLineHeight(scale);
+    boolean hasItems = false;
+    for (int index = 0; index < count; index++) {
+        if (entries[index].isItem) {
+            hasItems = true;
+            break;
+        }
+    }
+    int lineCount = hasItems ? 1 : 0; // The ITEMS section heading.
+    for (int index = 0; index < count; index++) {
+        lineCount += entries[index].isItem ? 2 : 5;
+    }
+    int feedHeight = lineCount * lineHeight + mobileDp(8, density10);
+    /* Keep the feed in the desktop sidebar's natural upper position.  When a
+       transient message occupies the first band below the HUD, dock the feed
+       immediately beneath that text rather than moving it to the bottom of
+       the dungeon. */
+    int feedY = layout.gameArea.y + margin;
+    if (reserveMessageSpace) {
+        int messageHeight = layout.portrait
+            ? min(layout.gameArea.h / 5, mobileDp(58, density10))
+            : 2 * glyphLineHeight(3) + mobileDp(4, density10);
+        feedY += messageHeight;
+    }
+    int feedBottom = layout.gameArea.y + layout.gameArea.h - margin;
+    if (feedY + feedHeight > feedBottom) {
+        feedY = max(layout.gameArea.y + margin, feedBottom - feedHeight);
+    }
+    SDL_Rect feed = {
+        layout.gameArea.x + margin,
+        feedY, feedWidth, feedHeight
+    };
+    SDL_Rect lineRect = { feed.x, feed.y, feed.w, lineHeight };
+    int entryLine = 0;
+    boolean itemHeadingDrawn = false;
+    for (int index = 0; index < count; index++) {
+        if (entries[index].isItem) {
+            char itemNameText[COLS * 3];
+            char itemLabel[128];
+            if (!itemHeadingDrawn) {
+                lineRect.y = feed.y + entryLine * lineHeight;
+                drawOutlinedFeedLine(renderer, "ITEMS", &lineRect, scale,
+                                     (SDL_Color){ 232, 205, 143, 255 }, 0,
+                                     NULL, NULL, NULL);
+                entryLine++;
+                itemHeadingDrawn = true;
+            }
+            itemName(entries[index].item, itemNameText, true, true, NULL);
+            trimButtonLabel(itemNameText, itemLabel, sizeof(itemLabel));
+            upperCase(itemLabel);
+            snprintf(itemNameText, sizeof(itemNameText), "%s", itemLabel);
+            lineRect.y = feed.y + entryLine * lineHeight;
+            SDL_Rect itemIconRect = { lineRect.x, lineRect.y,
+                                      glyphAdvance(scale), lineRect.h };
+            drawFeedMapIcon(renderer, entries[index].item->loc, true,
+                            entries[index].item, &itemIconRect, scale,
+                            (SDL_Color){ 226, 213, 155, 255 });
+            SDL_Rect itemTextRect = {
+                lineRect.x + glyphAdvance(scale) + glyphAdvance(scale) / 2,
+                lineRect.y,
+                max(1, lineRect.w - glyphAdvance(scale) * 2), lineRect.h
+            };
+            drawOutlinedFeedLine(renderer, itemNameText, &itemTextRect, scale,
+                                 (SDL_Color){ 226, 213, 155, 255 }, 0,
+                                 NULL, NULL, NULL);
+            entryLine += 2;
+            continue;
+        }
+        creature *monst = entries[index].monster;
+        char nameLine[64], stateLine[96], extraLine[128];
+        char name[COLS];
+        char behavior[64], statuses[96], extras[128], traits[160];
+        monsterName(name, monst, false);
+        upperCase(name);
+        snprintf(nameLine, sizeof(nameLine), "%s", name);
+        boolean showHealth = monst->info.maxHP > 1
+            && !(monst->info.flags & MONST_INVULNERABLE);
+        mobileFeedBehaviorLabel(monst, behavior, sizeof(behavior));
+        mobileFeedStatusSummary(monst, statuses, sizeof(statuses));
+        mobileFeedExtraSummary(monst, extras, sizeof(extras));
+        mobileFeedTraitSummary(monst, traits, sizeof(traits));
+        if (behavior[0]) snprintf(stateLine, sizeof(stateLine), "STATE %s", behavior);
+        else stateLine[0] = '\0';
+        extraLine[0] = '\0';
+        if (statuses[0]) {
+            mobileFeedAppend(extraLine, sizeof(extraLine), "STATUS ");
+            mobileFeedAppend(extraLine, sizeof(extraLine), statuses);
+        }
+        if (extras[0]) {
+            if (extraLine[0]) mobileFeedAppend(extraLine, sizeof(extraLine), " / ");
+            mobileFeedAppend(extraLine, sizeof(extraLine), "EXTRA ");
+            mobileFeedAppend(extraLine, sizeof(extraLine), extras);
+        }
+        if (traits[0]) {
+            if (extraLine[0]) mobileFeedAppend(extraLine, sizeof(extraLine), " / ");
+            mobileFeedAppend(extraLine, sizeof(extraLine), "TRAIT ");
+            mobileFeedAppend(extraLine, sizeof(extraLine), traits);
+        }
+        lineRect.y = feed.y + entryLine * lineHeight;
+        int iconSlots = monst->carriedItem ? 2 : 1;
+        SDL_Rect monsterIconRect = { lineRect.x, lineRect.y,
+                                     glyphAdvance(scale), lineRect.h };
+        drawFeedMapIcon(renderer, monst->loc, false, NULL,
+                        &monsterIconRect, scale,
+                        (SDL_Color){ 236, 232, 210, 255 });
+        if (monst->carriedItem) {
+            SDL_Rect carriedIconRect = {
+                lineRect.x + glyphAdvance(scale), lineRect.y,
+                glyphAdvance(scale), lineRect.h
+            };
+            drawFeedIcon(renderer, monst->carriedItem->displayChar,
+                         monst->carriedItem->foreColor, &carriedIconRect, scale,
+                         (SDL_Color){ 226, 213, 155, 255 });
+        }
+        SDL_Rect nameTextRect = {
+            lineRect.x + iconSlots * glyphAdvance(scale)
+                + glyphAdvance(scale) / 2,
+            lineRect.y,
+            max(1, lineRect.w - (iconSlots + 1) * glyphAdvance(scale)),
+            lineRect.h
+        };
+        drawOutlinedFeedLine(renderer, nameLine, &nameTextRect, scale,
+                             (SDL_Color){ 236, 232, 210, 255 }, 0,
+                             NULL, NULL, NULL);
+        lineRect.y += lineHeight;
+        if (showHealth) {
+            SDL_Color healthColor = monst->currentHP * 4 <= monst->info.maxHP
+                ? (SDL_Color){ 226, 116, 98, 255 }
+                : (SDL_Color){ 143, 210, 226, 255 };
+            drawFeedProgressBar(renderer, &lineRect, "HEALTH",
+                                monst->currentHP, monst->info.maxHP,
+                                healthColor, scale);
+        }
+        lineRect.y += lineHeight;
+        drawOutlinedFeedLine(renderer, stateLine, &lineRect, scale,
+                             (SDL_Color){ 178, 177, 157, 255 }, 0,
+                             NULL, NULL, NULL);
+        lineRect.y += lineHeight;
+        drawOutlinedFeedLine(renderer, extraLine, &lineRect, scale,
+                             (SDL_Color){ 201, 170, 126, 255 }, 0,
+                             NULL, NULL, NULL);
+        lineRect.y += lineHeight;
+        entryLine += 5;
+    }
 }
 
 static void drawHudMetric(SDL_Renderer *renderer, const char *label,
@@ -2778,8 +4791,9 @@ static void drawHudMetric(SDL_Renderer *renderer, const char *label,
 static void drawGameplayStatusBar(SDL_Renderer *renderer, int margin) {
     int statusLineHeight = max(40, margin + 18);
     int statusHeight = max(132, statusLineHeight * 3 + margin);
+    int hudTopCutoutInset = mobileHudTopCutoutInset();
     SDL_Rect panel = {
-        layout.safeArea.x, layout.safeArea.y,
+        layout.safeArea.x, layout.safeArea.y + hudTopCutoutInset,
         layout.safeArea.w, statusHeight
     };
     setRenderColor(renderer, (SDL_Color){ 3, 5, 4, 246 });
@@ -2797,7 +4811,9 @@ static void drawGameplayStatusBar(SDL_Renderer *renderer, int margin) {
     snprintf(depthValue, sizeof(depthValue), "%d", rogue.depthLevel);
     snprintf(strengthValue, sizeof(strengthValue), "%d",
              rogue.strength - player.weaknessAmount);
-    snprintf(armorValue, sizeof(armorValue), "%d", displayedArmorValue());
+    snprintf(armorValue, sizeof(armorValue), "%d%s", displayedArmorValue(),
+             (!rogue.armor || (rogue.armor->flags & ITEM_IDENTIFIED)
+              || rogue.playbackOmniscience) ? "" : "?");
     snprintf(goldValue, sizeof(goldValue), "%lu", rogue.gold);
     snprintf(stealthValue, sizeof(stealthValue), "%d", rogue.stealthRange);
 
@@ -2913,6 +4929,7 @@ static void drawGameplayStatusBar(SDL_Renderer *renderer, int margin) {
 
 void mobileUiDraw(SDL_Renderer *renderer) {
     if (!renderer || layout.safeArea.w <= 0) return;
+    ensureMobileLayoutLoaded();
     mobileUseClassicFont = false;
     SDL_BlendMode oldBlend;
     SDL_GetRenderDrawBlendMode(renderer, &oldBlend);
@@ -3051,14 +5068,20 @@ void mobileUiDraw(SDL_Renderer *renderer) {
         boolean itemDetails = itemDetailsPresentation();
         boolean hasCancel = buttonListHasCancel();
         int density10 = mobileDensity10(layout.safeArea.w, layout.safeArea.h);
-        mobileUseClassicFont = inventory || itemDetails;
+        mobileUseClassicFont = mainMenu || inventory || itemDetails;
         if (mobileUseClassicFont) {
-            setRenderColor(renderer, (SDL_Color){ 3, 5, 4, 255 });
-            SDL_RenderFillRect(renderer, &layout.safeArea);
+            if (mainMenu) {
+                drawDungeonBackdrop(renderer, &layout.safeArea, true);
+            } else {
+                setRenderColor(renderer, (SDL_Color){ 3, 5, 4, 255 });
+                SDL_RenderFillRect(renderer, &layout.safeArea);
+            }
         } else {
             drawDungeonBackdrop(renderer, &layout.safeArea, mainMenu);
         }
-        if (mobileUseClassicFont) {
+        if (mainMenu) {
+            drawClassicMainMenuTitle(renderer, buttonListTitle, &layout.modalTitle);
+        } else if (mobileUseClassicFont) {
             drawClassicMenuHeader(renderer, buttonListTitle, &layout.modalTitle);
         } else {
             drawMenuHeader(renderer, buttonListTitle, &layout.modalTitle, mainMenu);
@@ -3126,6 +5149,12 @@ void mobileUiDraw(SDL_Renderer *renderer) {
             if (itemDetails) {
                 drawItemAction(renderer, button, &layout.listRows[i],
                                enabled, pressed || focused, density10);
+                continue;
+            }
+            if (mainMenu) {
+                drawClassicMainMenuRow(renderer, button, &layout.listRows[i],
+                                       enabled, pressed || focused,
+                                       buttonIndex, density10);
                 continue;
             }
             SDL_Color accent = enabled ? buttonAccent(button->text)
@@ -3234,6 +5263,13 @@ void mobileUiDraw(SDL_Renderer *renderer) {
             SDL_RenderFillRect(renderer, &progressFill);
         }
 
+        /* Optional desktop-style sidebar replacement. It is deliberately
+           drawn before transient messages so inspection/objective text can
+           take precedence while the feed remains available during ordinary
+           play. */
+        drawEnemyFeedOverlay(renderer, margin,
+                             displayedMessage[0][0] != '\0');
+
         boolean inspecting = mobileInspectionActive() || targetingMode;
         if (inspecting && isPosInMap(rogue.cursorLoc)
             && (!inspectionText[0]
@@ -3274,6 +5310,9 @@ void mobileUiDraw(SDL_Renderer *renderer) {
         if (surfaceText[0]) {
             int density10 = mobileDensity10(layout.safeArea.w, layout.safeArea.h);
             boolean inspectionMessage = inspecting && inspectionText[0];
+            int statusLineHeight = max(40, margin + 18);
+            int statusHeight = max(132, statusLineHeight * 3 + margin);
+            int hudTopCutoutInset = mobileHudTopCutoutInset();
             /* All transient map text now lives directly below the stat ledger.
              * Inspection is a real information panel: give it a translucent
              * Brogue frame and a padded reading column instead of floating
@@ -3285,6 +5324,25 @@ void mobileUiDraw(SDL_Renderer *renderer) {
                 max(1, min(layout.gameArea.h * (inspectionMessage ? 3 : 1) / 5,
                            mobileDp(inspectionMessage ? 420 : 64, density10)))
             };
+            if (!layout.portrait && !inspectionMessage) {
+                /* Landscape now docks the controller at the bottom, leaving a
+                 * shared message band across the entire top of the screen.
+                 * The old game-area-only width clipped objectives whenever the
+                 * action rail occupied the left or right side. */
+                message.x = layout.safeArea.x + margin;
+                message.y = layout.safeArea.y + hudTopCutoutInset
+                    + statusHeight + margin;
+                message.w = max(1, layout.safeArea.w - 2 * margin);
+                int textScale = 3;
+                wrappedTextLineCount(surfaceText, &message, mobileUseClassicFont,
+                                     &textScale);
+                int lineHeight = glyphLineHeight(textScale);
+                int requestedHeight = 2 * lineHeight + mobileDp(12, density10);
+                int availableHeight = layout.pad[0].y - message.y - margin;
+                message.h = clampInt(requestedHeight,
+                                     mobileDp(64, density10),
+                                     max(mobileDp(64, density10), availableHeight));
+            }
             if (inspectionMessage) {
                 int textScale = 3;
                 int lineCount = wrappedTextLineCount(surfaceText, &message,
@@ -3328,14 +5386,17 @@ void mobileUiDraw(SDL_Renderer *renderer) {
         }
     }
 
-    SDL_SetRenderDrawColor(renderer, 3, 6, 9, 245);
-    SDL_RenderFillRect(renderer, &layout.controlArea);
+    boolean hideControllerBox = mobileControllerBoxHidden();
+    if (!hideControllerBox) {
+        SDL_SetRenderDrawColor(renderer, 3, 6, 9, 245);
+        SDL_RenderFillRect(renderer, &layout.controlArea);
 
-    for (int i = 0; i < MOBILE_CATEGORY_COUNT; i++) {
+        for (int i = 0; i < mobileCategoryCount; i++) {
         boolean active = i == activeCategory;
         boolean pressed = i == categoryPressed;
-        SDL_Color primary = categoryPrimary[i];
-        SDL_Color shadow = categoryShadow[i];
+        int icon = clampInt(categoryIcons[i], 0, MOBILE_ICON_COUNT - 1);
+        SDL_Color primary = categoryPrimary[icon];
+        SDL_Color shadow = categoryShadow[icon];
         SDL_Color fill = pressed
             ? (SDL_Color){ (Uint8)min(255, primary.r + 24),
                            (Uint8)min(255, primary.g + 24),
@@ -3346,7 +5407,7 @@ void mobileUiDraw(SDL_Renderer *renderer) {
                       : (SDL_Color){ 12, 17, 21, 255 });
         SDL_SetRenderDrawColor(renderer, fill.r, fill.g, fill.b, fill.a);
         SDL_RenderFillRect(renderer, &layout.category[i]);
-        SDL_Color outline = pressed ? categoryHighlight[i]
+        SDL_Color outline = pressed ? categoryHighlight[icon]
             : (active ? primary : (SDL_Color){ 84, 78, 60, 255 });
         SDL_SetRenderDrawColor(renderer, outline.r, outline.g, outline.b, 255);
         SDL_RenderDrawRect(renderer, &layout.category[i]);
@@ -3377,7 +5438,7 @@ void mobileUiDraw(SDL_Renderer *renderer) {
         drawControlLabel(renderer, categoryLabel, &labelRect, tabColor, true);
     }
 
-    for (int i = 0; i < 9; i++) {
+        for (int i = 0; i < 9; i++) {
         boolean enabled = keyForPad(i) != 0;
         boolean isCenter = i == 4 && (activeCategory == 0 || mobileInspectionActive());
         boolean pressed = i == padPressed;
@@ -3405,7 +5466,7 @@ void mobileUiDraw(SDL_Renderer *renderer) {
         drawPadLabel(renderer, i, &layout.pad[i]);
     }
 
-    if (mobileUiAcknowledgmentActive()) {
+        if (mobileUiAcknowledgmentActive()) {
         int density10 = mobileDensity10(layout.safeArea.w, layout.safeArea.h);
         int acknowledgeMargin = mobileDp(16, density10);
         SDL_SetRenderDrawColor(renderer, 3, 6, 9, 248);
@@ -3431,6 +5492,7 @@ void mobileUiDraw(SDL_Renderer *renderer) {
                          (SDL_Color){ 208, 166, 78, 225 }, true);
         drawLabel(renderer, "CONTINUE", &continueButton,
                   (SDL_Color){ 216, 229, 218, 255 }, true);
+        }
     }
 
     /* Landscape controls occupy a full-height side rail, including the empty

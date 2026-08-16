@@ -32,7 +32,11 @@ try {
         if ($ClassicFont) {
             $fontCrop = New-Object System.Drawing.Rectangle $sourceCellX, ($sourceCellY + 29), 128, 203
         } else {
-            $fontCrop = New-Object System.Drawing.Rectangle $sourceCellX, ($sourceCellY + 29), 114, 171
+            # The Oryx lowercase descenders extend through source row 217.
+            # The previous y=29 crop stopped at row 199 and clipped g/p/q/y.
+            # Keep the original 114x171 aspect ratio, but align the window to
+            # rows 47..217 so the full printable glyph remains in the atlas.
+            $fontCrop = New-Object System.Drawing.Rectangle $sourceCellX, ($sourceCellY + 47), 114, 171
         }
         $graphics.DrawImage($source, $destination, $fontCrop, [System.Drawing.GraphicsUnit]::Pixel)
     }

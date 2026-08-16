@@ -2493,11 +2493,18 @@ void executeKeystroke(signed long keystroke, boolean controlKey, boolean shiftKe
         case MOBILE_STATUS_KEY: {
             char mobileStatus[TEXT_MAX_LENGTH * 4] = "";
             char mobileStatusLine[COLS * 3];
+            char armorValue[24];
+            boolean armorKnown = !rogue.armor
+                || (rogue.armor->flags & ITEM_IDENTIFIED)
+                || rogue.playbackOmniscience;
             appendMobileText(mobileStatus, sizeof(mobileStatus), "CURRENT STATUS\n\n");
+            snprintf(armorValue, sizeof(armorValue), "%i%s",
+                     displayedArmorValue(), armorKnown ? "" : "?");
             snprintf(mobileStatusLine, sizeof(mobileStatusLine),
-                     "HP %i/%i    ARMOR %i\nDEPTH %i    GOLD %li\nSTRENGTH %i    STEALTH %i\n",
-                     player.currentHP, player.info.maxHP, displayedArmorValue(),
-                     rogue.depthLevel, rogue.gold, rogue.strength,
+                     "HP %i/%i    ARMOR %s\nDEPTH %i    GOLD %li\nSTRENGTH %i    STEALTH %i\n",
+                     player.currentHP, player.info.maxHP, armorValue,
+                     rogue.depthLevel, rogue.gold,
+                     rogue.strength - player.weaknessAmount,
                      rogue.stealthRange);
             appendMobileText(mobileStatus, sizeof(mobileStatus), mobileStatusLine);
             for (short status = 0; status < NUMBER_OF_STATUS_EFFECTS; status++) {
@@ -2510,6 +2517,17 @@ void executeKeystroke(signed long keystroke, boolean controlKey, boolean shiftKe
             mobileUiBeginTextScreen("STATUS", mobileStatus);
             waitForAcknowledgment();
             mobileUiEndTextScreen();
+            break;
+        }
+        case MOBILE_LAYOUT_RENAME_KEY: {
+            char categoryName[MOBILE_CATEGORY_NAME_LENGTH] = "";
+            mobileUiGetPendingCategoryName(categoryName, sizeof(categoryName));
+            boolean accepted = getInputTextString(categoryName,
+                                                   "Category name:",
+                                                   MOBILE_CATEGORY_NAME_LENGTH - 1,
+                                                   categoryName, "",
+                                                   TEXT_INPUT_NORMAL, true);
+            mobileUiCompleteCategoryRename(accepted ? categoryName : NULL);
             break;
         }
 #endif
@@ -4264,7 +4282,17 @@ static void appendMobileMonsterInfo(char *destination, size_t destinationSize,
     appendMobileText(destination, destinationSize, line);
 
     if (monst->status[STATUS_POISONED] > 0) {
-        appendMobileText(destination, destinationSize, "POISONED\n");
+        boolean fatal = monst->status[STATUS_POISONED] * monst->poisonAmount
+                        >= monst->currentHP;
+        if (monst->poisonAmount > 1) {
+            snprintf(line, sizeof(line), "%s (x%i)\n",
+                     fatal ? "FATAL POISON" : "POISONED",
+                     monst->poisonAmount);
+        } else {
+            snprintf(line, sizeof(line), "%s\n",
+                     fatal ? "FATAL POISON" : "POISONED");
+        }
+        appendMobileText(destination, destinationSize, line);
     }
     if (monst->status[STATUS_WEAKENED] > 0) {
         snprintf(line, sizeof(line), "WEAKENED %i\n", monst->weaknessAmount);

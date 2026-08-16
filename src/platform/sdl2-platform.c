@@ -530,6 +530,10 @@ static int fontIndex(enum displayGlyph glyph) {
     }
 }
 
+int graphicsGlyphIndex(enum displayGlyph glyph) {
+    return fontIndex(glyph);
+}
+
 
 static void _plotChar(
     enum displayGlyph inputChar,

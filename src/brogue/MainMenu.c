@@ -545,7 +545,10 @@ static void titleMenu() {
 
 #ifdef BROGUE_ANDROID
     mobileUiBeginButtonList(mainButtons, MAIN_MENU_BUTTON_COUNT);
-    mobileUiSetButtonListContext("BROGUE", "A touch-first port of Brogue Community Edition.");
+    /* The Android shell renders the title and the classic four-item menu
+       itself. Keep the command list identical to desktop, but do not add a
+       large explanatory card between the title and the choices. */
+    mobileUiSetButtonListContext("BROGUE", NULL);
 #endif
 
     // Display the title and flames
@@ -575,7 +578,7 @@ static void titleMenu() {
         } else {
 #ifdef BROGUE_ANDROID
             mobileUiBeginButtonList(mainButtons, MAIN_MENU_BUTTON_COUNT);
-            mobileUiSetButtonListContext("BROGUE", "A touch-first port of Brogue Community Edition.");
+            mobileUiSetButtonListContext("BROGUE", NULL);
 #endif
         }
 

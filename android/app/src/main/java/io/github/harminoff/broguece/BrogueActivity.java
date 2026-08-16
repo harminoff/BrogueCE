@@ -49,24 +49,29 @@ public final class BrogueActivity extends SDLActivity {
             int left = 0, top = 0, right = 0, bottom = 0;
             int[] cutouts = new int[0];
             if (android.os.Build.VERSION.SDK_INT >= 30) {
+                /* The window is explicitly allowed to render edge-to-edge.  A
+                 * display cutout is therefore not a global padding inset: in
+                 * landscape it can be a large strip on the short edge and
+                 * treating it as padding letterboxes the whole SDL canvas.
+                 * Keep only currently-visible system bars here and pass the
+                 * cutout geometry separately so the native layout can avoid
+                 * the notch locally (without throwing away the usable width). */
                 android.graphics.Insets bars = insets.getInsets(
-                        WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
-                android.graphics.Insets cutout = insets.getInsets(WindowInsets.Type.displayCutout());
-                left = Math.max(bars.left, cutout.left);
-                top = Math.max(bars.top, cutout.top);
-                right = Math.max(bars.right, cutout.right);
-                bottom = Math.max(bars.bottom, cutout.bottom);
+                        WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars()
+                                | WindowInsets.Type.captionBar());
+                left = bars.left;
+                top = bars.top;
+                right = bars.right;
+                bottom = bars.bottom;
                 cutouts = findDisplayCutouts(insets.getDisplayCutout());
             } else if (android.os.Build.VERSION.SDK_INT >= 28) {
                 DisplayCutout cutout = insets.getDisplayCutout();
-                left = Math.max(insets.getSystemWindowInsetLeft(),
-                        cutout == null ? 0 : cutout.getSafeInsetLeft());
-                top = Math.max(insets.getSystemWindowInsetTop(),
-                        cutout == null ? 0 : cutout.getSafeInsetTop());
-                right = Math.max(insets.getSystemWindowInsetRight(),
-                        cutout == null ? 0 : cutout.getSafeInsetRight());
-                bottom = Math.max(insets.getSystemWindowInsetBottom(),
-                        cutout == null ? 0 : cutout.getSafeInsetBottom());
+                /* Match the API 30+ policy: cutout bounds are metadata for
+                 * local avoidance, not padding for the entire game surface. */
+                left = insets.getSystemWindowInsetLeft();
+                top = insets.getSystemWindowInsetTop();
+                right = insets.getSystemWindowInsetRight();
+                bottom = insets.getSystemWindowInsetBottom();
                 cutouts = findDisplayCutouts(cutout);
             } else {
                 left = insets.getSystemWindowInsetLeft();
@@ -85,14 +90,36 @@ public final class BrogueActivity extends SDLActivity {
         getWindow().getDecorView().requestApplyInsets();
     }
 
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) {
+            /* SDL re-applies its immersive flags when focus returns.  Reapply
+             * the cutout policy after that hand-off so a rotation or transient
+             * system-bar reveal cannot put the canvas back into letterbox mode. */
+            configureEdgeToEdgeWindow();
+            getWindow().getDecorView().requestApplyInsets();
+        }
+    }
+
     private void configureEdgeToEdgeWindow() {
+        /* SDL's fullscreen command is asynchronous.  Set the immersive flags
+         * here as well so the first frame (and every focus return) does not
+         * briefly restore the 149 px status bar / navigation bar and shrink
+         * the landscape action column. */
+        if (android.os.Build.VERSION.SDK_INT >= 19) {
+            int flags = View.SYSTEM_UI_FLAG_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                    | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                    | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                    | View.SYSTEM_UI_FLAG_LAYOUT_STABLE;
+            getWindow().getDecorView().setSystemUiVisibility(flags);
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FORCE_NOT_FULLSCREEN);
+        }
         if (android.os.Build.VERSION.SDK_INT >= 30) {
             getWindow().setDecorFitsSystemWindows(false);
-        } else {
-            getWindow().getDecorView().setSystemUiVisibility(
-                    View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
         }
         if (android.os.Build.VERSION.SDK_INT >= 28) {
             WindowManager.LayoutParams attributes = getWindow().getAttributes();

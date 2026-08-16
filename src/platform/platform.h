@@ -91,6 +91,10 @@ void loadKeymap(void);
 void dumpScores(void);
 unsigned int glyphToUnicode(enum displayGlyph glyph);
 boolean isEnvironmentGlyph(enum displayGlyph glyph);
+
+/* Returns the canonical renderer sprite index for a display glyph.  Android
+   feed widgets use this instead of duplicating the text/tile mapping logic. */
+int graphicsGlyphIndex(enum displayGlyph glyph);
 void setHighScoresFilename(char *buffer, int bufferMaxLength);
 
 #ifdef BROGUE_SDL
