@@ -15,6 +15,11 @@
 #define MOBILE_LAYOUT_EDITOR_KEY 0x1B
 #define MOBILE_LAYOUT_RENAME_KEY 0x1A
 #define MOBILE_ENEMY_FEED_KEY 0x19
+#define MOBILE_INSPECTION_DIM_KEY 0x18
+#define MOBILE_TILE_PACK_KEY 0x17
+#define MOBILE_MUSIC_KEY 0x16
+#define MOBILE_SFX_KEY 0x15
+#define MOBILE_AUDIO_SETTINGS_KEY 0x14
 #define MOBILE_CATEGORY_NAME_LENGTH 24
 
 /*
@@ -73,6 +78,8 @@ boolean mobileUiAcknowledgmentActive(void);
 void mobileUiBeginInspection(void);
 void mobileUiEndInspection(void);
 void mobileUiSetInspectionText(const char *text);
+int mobileUiGetInspectionDimPercent(void);
+void mobileUiSetInspectionDimPercent(int percent);
 void mobileUiBeginPlaybackProgress(unsigned long current, unsigned long total);
 void mobileUiUpdatePlaybackProgress(unsigned long current, unsigned long total);
 void mobileUiEndPlaybackProgress(void);

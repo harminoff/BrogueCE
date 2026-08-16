@@ -14,6 +14,7 @@
 #include "tiles.h"
 #ifdef BROGUE_ANDROID
 #include "mobile-ui.h"
+#include "sdl2-audio.h"
 #endif
 
 #define PAUSE_BETWEEN_EVENT_POLLING     36L//17
@@ -240,6 +241,9 @@ static boolean pollBrogueEvent(rogueEvent *returnEvent, boolean textInput) {
 
             if (eventFromKey(returnEvent, key)) {
                 returnEvent->eventType = KEYSTROKE;
+#ifdef BROGUE_ANDROID
+                sdlAudioPlaySfx("usr_button.wav");
+#endif
                 return true;
             }
 #ifdef BROGUE_ANDROID
@@ -252,7 +256,10 @@ static boolean pollBrogueEvent(rogueEvent *returnEvent, boolean textInput) {
                Unsupported or unmapped controller events are still consumed so
                they cannot fall through as desktop mouse/keyboard actions. */
             if (mobileUiHandleControllerEvent(&event, returnEvent)) {
-                if (returnEvent->eventType != EVENT_ERROR) return true;
+                if (returnEvent->eventType != EVENT_ERROR) {
+                    sdlAudioPlaySfx("usr_click.wav");
+                    return true;
+                }
                 ret = false;
                 continue;
             }
@@ -293,6 +300,9 @@ static boolean pollBrogueEvent(rogueEvent *returnEvent, boolean textInput) {
 
             returnEvent->eventType = KEYSTROKE;
             returnEvent->param1 = c;
+#ifdef BROGUE_ANDROID
+            if (!textInput) sdlAudioPlaySfx("usr_button.wav");
+#endif
             // ~ printf("textinput %s\n", event.text.text);
             return true;
         } else if (event.type == SDL_MOUSEBUTTONDOWN || event.type == SDL_MOUSEBUTTONUP) {
@@ -307,7 +317,10 @@ static boolean pollBrogueEvent(rogueEvent *returnEvent, boolean textInput) {
                     ? mobileUiHandleTouchDown(normalizedX, normalizedY, returnEvent)
                     : mobileUiHandleTouchUp(normalizedX, normalizedY, returnEvent);
                 if (handled) {
-                    if (returnEvent->eventType != EVENT_ERROR) return true;
+                    if (returnEvent->eventType != EVENT_ERROR) {
+                        sdlAudioPlaySfx("usr_click.wav");
+                        return true;
+                    }
                     ret = false;
                     continue;
                 }
@@ -399,6 +412,8 @@ static void _gameLoop() {
        explicitly because the mobile UI consumes SDL_TOUCH_MOUSEID events. */
     SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "1");
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_GAMECONTROLLER) < 0) sdlfatal(__FILE__, __LINE__);
+    sdlAudioInit();
+    sdlAudioPlayMusic("bkg_intro.wav");
 #else
     if (SDL_Init(SDL_INIT_VIDEO) < 0) sdlfatal(__FILE__, __LINE__);
 #endif
@@ -415,6 +430,9 @@ static void _gameLoop() {
 
     int statusCode = rogueMain();
 
+#ifdef BROGUE_ANDROID
+    sdlAudioShutdown();
+#endif
     SDL_Quit();
 
 #ifdef BROGUE_ANDROID

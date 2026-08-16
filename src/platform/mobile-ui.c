@@ -10,6 +10,7 @@
 #include "Globals.h"
 #include "platform.h"
 #include "tiles.h"
+#include "sdl2-audio.h"
 
 static mobileUiLayout layout;
 static int insetLeft, insetTop, insetRight, insetBottom;
@@ -47,6 +48,11 @@ static char textPromptInput[TEXT_MAX_LENGTH];
 static boolean inspectionMode;
 static boolean enemyFeedEnabled;
 static boolean enemyFeedLoaded;
+static int inspectionDimPercent = 46;
+static boolean inspectionDimLoaded;
+/* A temporary scale override lets long inspection copy use the compact
+ * landscape face without changing the normal menu/message typography. */
+static int mobileTextScaleOverride;
 /* Monster descriptions can contain the same long-form combat explanation as
  * the desktop info panel.  Keep the complete text here; the renderer is
  * responsible for wrapping it into the available mobile surface. */
@@ -143,6 +149,8 @@ static boolean controllerSettingsActive;
 static boolean controllerRemapWaiting;
 static short controllerRemapAction = -1;
 static brogueButton controllerSettingsButtons[MOBILE_CONTROLLER_ACTION_COUNT];
+static boolean audioSettingsActive;
+static brogueButton audioSettingsButtons[3];
 
 enum mobileLayoutEditorMode {
     MOBILE_LAYOUT_EDITOR_NONE = 0,
@@ -174,6 +182,7 @@ static short mobileCategoryCount = MOBILE_DEFAULT_CATEGORY_COUNT;
 #define MOBILE_CONTROLLER_REMAP_HOTKEY 0x1000
 #define MOBILE_CONTROLLER_CONFIG_FILE "brogue-controller.cfg"
 #define MOBILE_ENEMY_FEED_CONFIG_FILE "brogue-enemy-feed.cfg"
+#define MOBILE_INSPECTION_DIM_CONFIG_FILE "brogue-inspection-dim.cfg"
 
 #define MOBILE_CONTROLLER_DEADZONE 9000
 #define MOBILE_CONTROLLER_AXIS_SETTLE 24
@@ -235,6 +244,12 @@ static boolean controllerHandleButton(Uint8 button, boolean down, rogueEvent *ev
 static boolean controllerDispatchMappedAction(int action, boolean down,
                                               rogueEvent *event);
 static boolean layoutEditorPresentation(void);
+static boolean audioSettingsPresentation(void);
+static void refreshAudioSettingsButtons(void);
+static void beginAudioSettings(void);
+static void endAudioSettings(void);
+static void adjustAudioSetting(short row, int volume);
+static void adjustAudioSettingFromPoint(short row, int x, const SDL_Rect *rect);
 static void ensureMobileLayoutLoaded(void);
 static void saveMobileLayout(void);
 static void refreshLayoutEditor(void);
@@ -277,18 +292,25 @@ static boolean itemDetailsPresentation(void) {
     return buttonListActive && strcmp(buttonListTitle, "ITEM DETAILS") == 0;
 }
 
+static boolean audioSettingsPresentation(void) {
+    return audioSettingsActive && buttonListActive
+        && strcmp(buttonListTitle, "AUDIO") == 0;
+}
+
 static boolean messageArchivePresentation(void) {
     return textScreenActive && strcmp(textScreenTitle, "MESSAGES") == 0;
 }
 
 static boolean buttonListHasCancel(void) {
     return inventoryPresentation() || itemDetailsPresentation()
-        || controllerSettingsPresentation() || layoutEditorPresentation();
+        || controllerSettingsPresentation() || layoutEditorPresentation()
+        || audioSettingsPresentation();
 }
 
 static const char *buttonListCancelLabel(void) {
     if (itemDetailsPresentation()) return "BACK";
-    if (controllerSettingsPresentation() || layoutEditorPresentation()) return "BACK";
+    if (controllerSettingsPresentation() || layoutEditorPresentation()
+        || audioSettingsPresentation()) return "BACK";
     return strstr(buttonListBody, "Choose an item") ? "CANCEL" : "CLOSE";
 }
 
@@ -415,6 +437,55 @@ static void endControllerSettings(void) {
     controllerRemapWaiting = false;
     controllerRemapAction = -1;
     controllerSettingsActive = false;
+    mobileUiEndButtonList();
+}
+
+#define MOBILE_AUDIO_MUSIC_HOTKEY 0x1300
+#define MOBILE_AUDIO_SFX_HOTKEY 0x1301
+#define MOBILE_AUDIO_BACK_HOTKEY ESCAPE_KEY
+
+static void refreshAudioSettingsButtons(void) {
+    const char *labels[3] = { "MUSIC", "SOUND EFFECTS", "BACK" };
+    const long hotkeys[3] = {
+        MOBILE_AUDIO_MUSIC_HOTKEY,
+        MOBILE_AUDIO_SFX_HOTKEY,
+        MOBILE_AUDIO_BACK_HOTKEY
+    };
+    memset(audioSettingsButtons, 0, sizeof(audioSettingsButtons));
+    for (int i = 0; i < 3; i++) {
+        snprintf(audioSettingsButtons[i].text,
+                 sizeof(audioSettingsButtons[i].text), "%s", labels[i]);
+        audioSettingsButtons[i].hotkey[0] = hotkeys[i];
+        audioSettingsButtons[i].flags = B_DRAW | B_ENABLED | B_GRADIENT
+            | B_HOVER_ENABLED | B_KEYPRESS_HIGHLIGHT;
+        audioSettingsButtons[i].opacity = 100;
+    }
+}
+
+static void adjustAudioSetting(short row, int volume) {
+    if (row == 0) sdlAudioSetMusicVolume(volume);
+    else if (row == 1) sdlAudioSetSfxVolume(volume);
+    else return;
+    refreshAudioSettingsButtons();
+}
+
+static void adjustAudioSettingFromPoint(short row, int x, const SDL_Rect *rect) {
+    if (!rect || rect->w <= 0) return;
+    int volume = (x - rect->x) * 100 / rect->w;
+    adjustAudioSetting(row, clampInt(volume, 0, 100));
+}
+
+static void beginAudioSettings(void) {
+    refreshAudioSettingsButtons();
+    audioSettingsActive = true;
+    mobileUiSetNextButtonListContext(
+        "AUDIO",
+        "Tap a bar to set its level. Music and sound effects are independent.");
+    mobileUiBeginButtonList(audioSettingsButtons, 3);
+}
+
+static void endAudioSettings(void) {
+    audioSettingsActive = false;
     mobileUiEndButtonList();
 }
 
@@ -557,8 +628,8 @@ static const char defaultCategoryKeys[MOBILE_DEFAULT_CATEGORY_COUNT][9] = {
     },
     {
         TRUE_COLORS_KEY, STEALTH_RANGE_KEY, GRAPHICS_KEY,
-        MOBILE_ZOOM_KEY, 0, 0,
-        0, 0, 0
+        MOBILE_ZOOM_KEY, MOBILE_INSPECTION_DIM_KEY, MOBILE_TILE_PACK_KEY,
+        MOBILE_MUSIC_KEY, MOBILE_SFX_KEY, MOBILE_AUDIO_SETTINGS_KEY
     },
     {
         RELABEL_KEY, CREATE_ITEM_MONSTER_KEY, 0,
@@ -576,7 +647,7 @@ static const char *defaultPadLabels[MOBILE_DEFAULT_CATEGORY_COUNT][9] = {
     { "Inspect", "Search", "Wait", "Rest", "Up", "Down", "Messages", "Autoplay", "Auto" },
     { "Inv", "Apply", "Equip", "Remove", "Throw", "Drop", "Rethrow", "Call", "Swap" },
     { "Status", "Discover", "Feats", "", "Help", "", "", "", "" },
-    { "Colors", "Stealth", "Graphics", "Zoom", "", "", "", "", "" },
+    { "Colors", "Stealth", "Graphics", "Zoom", "Dim", "Tiles", "Music", "SFX", "Audio" },
     { "Relabel", "Create", "", "Swap", "Save", "Feed", "Controls", "Layout", "Quit" }
 };
 
@@ -606,7 +677,12 @@ static const mobileActionDefinition mobileActionDefinitions[] = {
     { SAVE_GAME_KEY, "Save" }, { QUIT_KEY, "Quit" },
     { MOBILE_CONTROLLER_SETTINGS_KEY, "Controls" },
     { MOBILE_LAYOUT_EDITOR_KEY, "Layout" },
-    { MOBILE_ENEMY_FEED_KEY, "Enemy Feed" }
+    { MOBILE_ENEMY_FEED_KEY, "Enemy Feed" },
+    { MOBILE_INSPECTION_DIM_KEY, "Map Dim" },
+    { MOBILE_TILE_PACK_KEY, "Tiles" },
+    { MOBILE_MUSIC_KEY, "Music" },
+    { MOBILE_SFX_KEY, "Sound Effects" },
+    { MOBILE_AUDIO_SETTINGS_KEY, "Audio" }
 };
 
 #define MOBILE_ACTION_COUNT \
@@ -675,6 +751,9 @@ static void ensureMobileLayoutLoaded(void) {
     if (mobileLayoutLoaded) return;
     copyMobileCategoryDefaults();
     boolean migrateEnemyFeed = false;
+    boolean migrateInspectionDim = false;
+    boolean migrateTilePack = false;
+    boolean migrateAudio = false;
     FILE *file = fopen(MOBILE_LAYOUT_CONFIG_FILE, "rb");
     if (file) {
         unsigned int magic = 0;
@@ -702,9 +781,46 @@ static void ensureMobileLayoutLoaded(void) {
         snprintf(padLabels[5][5], MOBILE_PAD_LABEL_LENGTH, "Feed");
         migrateEnemyFeed = true;
     }
+    /* Older layout files have an unused Display slot after Zoom.  Surface the
+       persisted inspection-dim control there without disturbing custom layouts. */
+    if (mobileCategoryCount > 4
+        && strcmp(categoryShortLabels[4], "Display") == 0
+        && categoryKeys[4][4] == 0) {
+        categoryKeys[4][4] = MOBILE_INSPECTION_DIM_KEY;
+        snprintf(padLabels[4][4], MOBILE_PAD_LABEL_LENGTH, "Dim");
+        migrateInspectionDim = true;
+    }
+    if (mobileCategoryCount > 4
+        && strcmp(categoryShortLabels[4], "Display") == 0
+        && categoryKeys[4][5] == 0) {
+        categoryKeys[4][5] = MOBILE_TILE_PACK_KEY;
+        snprintf(padLabels[4][5], MOBILE_PAD_LABEL_LENGTH, "Tiles");
+        migrateTilePack = true;
+    }
+    if (mobileCategoryCount > 4
+        && strcmp(categoryShortLabels[4], "Display") == 0
+        && categoryKeys[4][6] == 0) {
+        categoryKeys[4][6] = MOBILE_MUSIC_KEY;
+        snprintf(padLabels[4][6], MOBILE_PAD_LABEL_LENGTH, "Music");
+        migrateAudio = true;
+    }
+    if (mobileCategoryCount > 4
+        && strcmp(categoryShortLabels[4], "Display") == 0
+        && categoryKeys[4][7] == 0) {
+        categoryKeys[4][7] = MOBILE_SFX_KEY;
+        snprintf(padLabels[4][7], MOBILE_PAD_LABEL_LENGTH, "SFX");
+        migrateAudio = true;
+    }
+    if (mobileCategoryCount > 4
+        && strcmp(categoryShortLabels[4], "Display") == 0
+        && categoryKeys[4][8] == 0) {
+        categoryKeys[4][8] = MOBILE_AUDIO_SETTINGS_KEY;
+        snprintf(padLabels[4][8], MOBILE_PAD_LABEL_LENGTH, "Audio");
+        migrateAudio = true;
+    }
     activeCategory = clampInt(activeCategory, 0, mobileCategoryCount - 1);
     mobileLayoutLoaded = true;
-    if (migrateEnemyFeed) saveMobileLayout();
+    if (migrateEnemyFeed || migrateInspectionDim || migrateTilePack || migrateAudio) saveMobileLayout();
 }
 
 static void saveMobileLayout(void) {
@@ -1094,6 +1210,38 @@ static void mobileUiToggleEnemyFeed(void) {
     ensureEnemyFeedLoaded();
     enemyFeedEnabled = !enemyFeedEnabled;
     saveEnemyFeed();
+}
+
+static void ensureInspectionDimLoaded(void) {
+    if (inspectionDimLoaded) return;
+    inspectionDimPercent = 46;
+    FILE *file = fopen(MOBILE_INSPECTION_DIM_CONFIG_FILE, "r");
+    if (file) {
+        int percent = inspectionDimPercent;
+        if (fscanf(file, "%d", &percent) == 1) {
+            inspectionDimPercent = clampInt(percent, 0, 100);
+        }
+        fclose(file);
+    }
+    inspectionDimLoaded = true;
+}
+
+static void saveInspectionDim(void) {
+    FILE *file = fopen(MOBILE_INSPECTION_DIM_CONFIG_FILE, "w");
+    if (!file) return;
+    fprintf(file, "%d\n", inspectionDimPercent);
+    fclose(file);
+}
+
+int mobileUiGetInspectionDimPercent(void) {
+    ensureInspectionDimLoaded();
+    return inspectionDimPercent;
+}
+
+void mobileUiSetInspectionDimPercent(int percent) {
+    ensureInspectionDimLoaded();
+    inspectionDimPercent = clampInt(percent, 0, 100);
+    saveInspectionDim();
 }
 
 static boolean inRect(const SDL_Rect *rect, int x, int y) {
@@ -1570,6 +1718,17 @@ static boolean controllerMoveButtonFocus(int dx, int dy, rogueEvent *event) {
         return true;
     }
 
+    if (audioSettingsPresentation() && dx != 0) {
+        short index = buttonListIndexForVisiblePosition(controllerButtonFocus);
+        if (index == 0 || index == 1) {
+            int volume = index == 0 ? sdlAudioGetMusicVolume()
+                                    : sdlAudioGetSfxVolume();
+            adjustAudioSetting(index, volume + (dx > 0 ? 5 : -5));
+        }
+        setUiConsumedEvent(event);
+        return true;
+    }
+
     int delta = dy;
     if (dx != 0 && buttonListPageCount() > 1) {
         delta = dx > 0 ? MOBILE_BUTTON_ROWS : -MOBILE_BUTTON_ROWS;
@@ -1649,6 +1808,17 @@ static boolean controllerActivateButtonList(rogueEvent *event) {
         setUiConsumedEvent(event);
         return true;
     }
+    if (audioSettingsPresentation()) {
+        if (index == 0 || index == 1) {
+            int volume = index == 0 ? sdlAudioGetMusicVolume()
+                                    : sdlAudioGetSfxVolume();
+            adjustAudioSetting(index, volume >= 100 ? 0 : volume + 10);
+        } else if (index == 2) {
+            endAudioSettings();
+        }
+        setUiConsumedEvent(event);
+        return true;
+    }
     if (buttonListRowEnabled(index)) setKeyEvent(event, buttonList[index].hotkey[0]);
     else setUiConsumedEvent(event);
     return true;
@@ -1670,6 +1840,9 @@ static boolean controllerActivatePad(rogueEvent *event) {
         setUiConsumedEvent(event);
     } else if (key == MOBILE_ENEMY_FEED_KEY) {
         mobileUiToggleEnemyFeed();
+        setUiConsumedEvent(event);
+    } else if (key == MOBILE_AUDIO_SETTINGS_KEY) {
+        beginAudioSettings();
         setUiConsumedEvent(event);
     } else if (key) {
         setKeyEvent(event, key);
@@ -2867,6 +3040,12 @@ boolean mobileUiHandleTouchDown(float normalizedX, float normalizedY, rogueEvent
                 setUiConsumedEvent(event);
                 return true;
             }
+            if (repeatKey == MOBILE_AUDIO_SETTINGS_KEY) {
+                beginAudioSettings();
+                repeatActive = false;
+                setUiConsumedEvent(event);
+                return true;
+            }
             if (!repeatKey) {
                 repeatActive = false;
                 setUiConsumedEvent(event);
@@ -2982,6 +3161,22 @@ boolean mobileUiHandleTouchUp(float normalizedX, float normalizedY, rogueEvent *
             setUiConsumedEvent(event);
             return true;
         }
+        if (audioSettingsPresentation()) {
+            boolean matched = row >= 0 && buttonListRowEnabled(row)
+                && (buttonListPressed < 0 || row == buttonListPressed);
+            if (buttonListCancelPressed && inRect(&layout.listCancel, x, y)) {
+                endAudioSettings();
+            } else if (matched && (row == 0 || row == 1)) {
+                adjustAudioSettingFromPoint(row, x, &layout.listRows[row]);
+            } else if (matched && row == 2) {
+                endAudioSettings();
+            } else {
+                setUiConsumedEvent(event);
+            }
+            buttonListPressed = -1;
+            buttonListCancelPressed = false;
+            return true;
+        }
         /* A few Android input sources can deliver the release without the
          * matching press after a surface/focus transition.  A release inside
          * an enabled card is still an unambiguous activation in that case. */
@@ -3072,6 +3267,11 @@ boolean mobileUiHandleBack(rogueEvent *event) {
     }
     if (controllerSettingsPresentation()) {
         endControllerSettings();
+        setUiConsumedEvent(event);
+        return true;
+    }
+    if (audioSettingsPresentation()) {
+        endAudioSettings();
         setUiConsumedEvent(event);
         return true;
     }
@@ -3412,9 +3612,15 @@ static const char *nextWrappedLine(const char *cursor, char *line,
 static int wrappedTextMetrics(const char *source, const SDL_Rect *rect,
                               boolean classicFont, int *scaleOut,
                               int *maxCharsOut, int *linesPerPageOut) {
-    int scale = clampInt(rect->w / 230, 3, 5);
+    int scale = mobileTextScaleOverride > 0
+        ? clampInt(mobileTextScaleOverride, 2, 5)
+        : clampInt(rect->w / 230, 3, 5);
     int advance = (classicFont ? 5 : 6) * scale;
-    int lineHeight = (classicFont ? 11 : 9) * scale;
+    /* Keep measurement and drawing on the same line-height contract.  The
+       Oryx face uses a ten-pixel glyph plus one pixel of leading as well, so
+       the old nine-unit estimate could paginate a line that the renderer
+       later placed below the bottom of the rectangle. */
+    int lineHeight = glyphLineHeight(scale);
     int maxChars = max(12, (rect->w - 8) / advance);
     int linesPerPage = max(1, (rect->h - 8) / lineHeight);
     static char cleaned[TEXT_MAX_LENGTH * 4];
@@ -4256,6 +4462,26 @@ static void drawPadLabel(SDL_Renderer *renderer, int index, const SDL_Rect *rect
         ensureEnemyFeedLoaded();
         label = enemyFeedEnabled ? "Feed On" : "Feed Off";
     }
+    if (!inspecting && padKey == MOBILE_INSPECTION_DIM_KEY) {
+        snprintf(zoomLabel, sizeof(zoomLabel), "Dim %d%%",
+                 mobileUiGetInspectionDimPercent());
+        label = zoomLabel;
+    }
+    if (!inspecting && padKey == MOBILE_TILE_PACK_KEY) {
+        label = getTilePackName();
+    }
+    if (!inspecting && padKey == MOBILE_MUSIC_KEY) {
+        snprintf(zoomLabel, sizeof(zoomLabel), "Music %s %d%%",
+                 sdlAudioIsMusicEnabled() ? "On" : "Off",
+                 sdlAudioGetMusicVolume());
+        label = zoomLabel;
+    }
+    if (!inspecting && padKey == MOBILE_SFX_KEY) {
+        snprintf(zoomLabel, sizeof(zoomLabel), "SFX %s %d%%",
+                 sdlAudioIsSfxEnabled() ? "On" : "Off",
+                 sdlAudioGetSfxVolume());
+        label = zoomLabel;
+    }
     if (!inspecting && padKey == CREATE_ITEM_MONSTER_KEY && !WIZARD_MODE) {
         label = "";
     }
@@ -4268,6 +4494,55 @@ static void drawPadLabel(SDL_Renderer *renderer, int index, const SDL_Rect *rect
                     : (isCenter ? (SDL_Color){ 222, 218, 184, 255 }
                                 : (SDL_Color){ 190, 219, 218, 255 }));
     drawControlLabel(renderer, label, rect, labelColor, true);
+}
+
+static void drawAudioSliderRow(SDL_Renderer *renderer, short row,
+                               const SDL_Rect *rect, boolean focused,
+                               boolean pressed, int density10) {
+    int volume = row == 0 ? sdlAudioGetMusicVolume() : sdlAudioGetSfxVolume();
+    SDL_Color accent = row == 0
+        ? (SDL_Color){ 196, 153, 69, 230 }
+        : (SDL_Color){ 92, 166, 174, 230 };
+    SDL_Color fill = (pressed || focused)
+        ? (SDL_Color){ 30, 61, 67, 255 }
+        : (SDL_Color){ 13, 27, 34, 248 };
+    drawLayeredPanel(renderer, rect, fill,
+                     focused ? (SDL_Color){ 137, 188, 190, 255 }
+                             : (SDL_Color){ 58, 96, 101, 230 },
+                     accent, !pressed && !focused);
+
+    SDL_Rect label = *rect;
+    int inset = mobileDp(14, density10);
+    label.x += inset;
+    label.w = max(mobileDp(44, density10), rect->w / 5);
+    drawLabel(renderer, row == 0 ? "MUSIC" : "SFX", &label,
+              (SDL_Color){ 211, 227, 220, 255 }, true);
+
+    int barX = label.x + label.w + mobileDp(8, density10);
+    int valueWidth = mobileDp(38, density10);
+    SDL_Rect bar = {
+        barX,
+        rect->y + rect->h / 2 - max(5, mobileDp(6, density10) / 2),
+        max(mobileDp(80, density10), rect->w - (barX - rect->x)
+            - valueWidth - mobileDp(18, density10)),
+        max(5, mobileDp(6, density10))
+    };
+    setRenderColor(renderer, (SDL_Color){ 7, 15, 20, 255 });
+    SDL_RenderFillRect(renderer, &bar);
+    setRenderColor(renderer, accent);
+    SDL_Rect filled = bar;
+    filled.w = bar.w * volume / 100;
+    if (filled.w > 0) SDL_RenderFillRect(renderer, &filled);
+    setRenderColor(renderer, (SDL_Color){ 104, 144, 147, 220 });
+    SDL_RenderDrawRect(renderer, &bar);
+
+    char value[12];
+    snprintf(value, sizeof(value), "%d%%", volume);
+    SDL_Rect valueRect = *rect;
+    valueRect.x = bar.x + bar.w + mobileDp(8, density10);
+    valueRect.w = valueWidth;
+    drawLabel(renderer, value, &valueRect,
+              (SDL_Color){ 232, 218, 169, 255 }, true);
 }
 
 typedef struct mobileEnemyFeedEntry {
@@ -4939,6 +5214,7 @@ void mobileUiDraw(SDL_Renderer *renderer) {
     if (!renderer || layout.safeArea.w <= 0) return;
     ensureMobileLayoutLoaded();
     mobileUseClassicFont = false;
+    mobileTextScaleOverride = 0;
     SDL_Rect transientMessageRect = { 0, 0, 0, 0 };
     boolean transientMessageVisible = false;
     SDL_BlendMode oldBlend;
@@ -5076,6 +5352,7 @@ void mobileUiDraw(SDL_Renderer *renderer) {
         boolean mainMenu = mainMenuPresentation();
         boolean inventory = inventoryPresentation();
         boolean itemDetails = itemDetailsPresentation();
+        boolean audioSettings = audioSettingsPresentation();
         boolean hasCancel = buttonListHasCancel();
         int density10 = mobileDensity10(layout.safeArea.w, layout.safeArea.h);
         mobileUseClassicFont = mainMenu || inventory || itemDetails;
@@ -5165,6 +5442,11 @@ void mobileUiDraw(SDL_Renderer *renderer) {
                 drawClassicMainMenuRow(renderer, button, &layout.listRows[i],
                                        enabled, pressed || focused,
                                        buttonIndex, density10);
+                continue;
+            }
+            if (audioSettings) {
+                drawAudioSliderRow(renderer, buttonIndex, &layout.listRows[i],
+                                   focused, pressed, density10);
                 continue;
             }
             SDL_Color accent = enabled ? buttonAccent(button->text)
@@ -5359,6 +5641,13 @@ void mobileUiDraw(SDL_Renderer *renderer) {
                                      mobileDp(64, density10),
                                      max(mobileDp(64, density10), availableHeight));
             }
+            if (inspectionMessage && !layout.portrait) {
+                /* Landscape descriptions share a narrow game column beside
+                 * the controller.  Use the compact face so the complete
+                 * desktop-authored explanation fits without truncating the
+                 * final paragraph. */
+                mobileTextScaleOverride = 2;
+            }
             if (inspectionMessage) {
                 int textScale = 3;
                 int lineCount = wrappedTextLineCount(surfaceText, &message,
@@ -5376,7 +5665,8 @@ void mobileUiDraw(SDL_Renderer *renderer) {
                 /* Long inspection copy should improve map readability rather
                  * than compete with the light revealed tiles. Dim only the
                  * dungeon viewport; the stat ledger and controls remain crisp. */
-                setRenderColor(renderer, (SDL_Color){ 0, 0, 0, 118 });
+                setRenderColor(renderer, (SDL_Color){ 0, 0, 0,
+                    (Uint8)(mobileUiGetInspectionDimPercent() * 255 / 100) });
                 SDL_RenderFillRect(renderer, &layout.gameArea);
             }
             SDL_Rect textRect = message;
@@ -5401,6 +5691,7 @@ void mobileUiDraw(SDL_Renderer *renderer) {
                                           : (SDL_Color){ 220, 218, 190, 255 },
                                       !inspectionMessage, inspectionMessage,
                                       inspectionMessage);
+            mobileTextScaleOverride = 0;
         }
     }
 

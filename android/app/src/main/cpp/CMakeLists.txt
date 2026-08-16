@@ -23,6 +23,7 @@ set(BROGUE_PLATFORM_SOURCES
     "${BROGUE_ROOT}/src/platform/platformdependent.c"
     "${BROGUE_ROOT}/src/platform/null-platform.c"
     "${BROGUE_ROOT}/src/platform/sdl2-platform.c"
+    "${BROGUE_ROOT}/src/platform/sdl2-audio.c"
     "${BROGUE_ROOT}/src/platform/tiles.c"
     "${BROGUE_ROOT}/src/platform/mobile-ui.c"
     "${CMAKE_CURRENT_LIST_DIR}/android-bridge.c"

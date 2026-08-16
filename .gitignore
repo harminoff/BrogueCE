@@ -9,6 +9,9 @@ vars
 BrogueCE-*
 *.zip
 
+# User-supplied legacy audio/graphics import staging
+.audio-import-staging/
+
 .vscode
 .gdb_history
 

@@ -162,13 +162,17 @@ public final class BrogueActivity extends SDLActivity {
         File marker = new File(root, "content-version.txt");
         if (marker.isFile()
                 && new File(root, "assets/tiles.bmp").isFile()
-                && new File(root, "assets/oryx-gui-font.bmp").isFile()) return;
+                && new File(root, "assets/tiles-174a.bmp").isFile()
+                && new File(root, "assets/oryx-gui-font.bmp").isFile()
+                && new File(root, "assets/audio/bkg_intro.wav").isFile()
+                && new File(root, "assets/audio/usr_button.wav").isFile()) return;
         if (!root.exists() && !root.mkdirs()) {
             throw new IllegalStateException("Could not create content directory " + root);
         }
         try {
             copyAssetTree("", root);
             convertBitmap(new File(root, "assets/tiles.png"), new File(root, "assets/tiles.bmp"));
+            convertBitmap(new File(root, "assets/tiles-174a.png"), new File(root, "assets/tiles-174a.bmp"));
             convertBitmap(new File(root, "assets/icon.png"), new File(root, "assets/icon.bmp"));
             try (FileOutputStream markerOut = new FileOutputStream(marker)) {
                 markerOut.write((CONTENT_VERSION + "\n").getBytes("UTF-8"));

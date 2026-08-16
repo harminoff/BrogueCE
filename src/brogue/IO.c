@@ -29,6 +29,8 @@
 #include "Globals.h"
 #ifdef BROGUE_ANDROID
 #include "../platform/mobile-ui.h"
+#include "../platform/tiles.h"
+#include "../platform/sdl2-audio.h"
 static void appendMobileText(char *destination, size_t destinationSize,
                              const char *text);
 #endif
@@ -2517,6 +2519,38 @@ void executeKeystroke(signed long keystroke, boolean controlKey, boolean shiftKe
             mobileUiBeginTextScreen("STATUS", mobileStatus);
             waitForAcknowledgment();
             mobileUiEndTextScreen();
+            break;
+        }
+        case MOBILE_INSPECTION_DIM_KEY: {
+            char dimInput[8];
+            int dimPercent = mobileUiGetInspectionDimPercent();
+            snprintf(dimInput, sizeof(dimInput), "%d", dimPercent);
+            if (getInputTextString(dimInput,
+                                   "Map dim transparency (0-100):",
+                                   3, dimInput, "", TEXT_INPUT_NUMBERS, true)) {
+                if (sscanf(dimInput, "%d", &dimPercent) == 1) {
+                    mobileUiSetInspectionDimPercent(dimPercent);
+                }
+            }
+            break;
+        }
+        case MOBILE_TILE_PACK_KEY:
+            cycleTilePack();
+            messageWithColor(getTilePack() == 1
+                                 ? "Switched to the 174A Retro tile pack."
+                                 : "Switched to the Brogue CE tile pack.",
+                             &teal, 0);
+            break;
+        case MOBILE_MUSIC_KEY: {
+            boolean enabled = !sdlAudioIsMusicEnabled();
+            sdlAudioSetMusicEnabled(enabled);
+            messageWithColor(enabled ? "Music enabled." : "Music disabled.", &teal, 0);
+            break;
+        }
+        case MOBILE_SFX_KEY: {
+            boolean enabled = !sdlAudioIsSfxEnabled();
+            sdlAudioSetSfxEnabled(enabled);
+            messageWithColor(enabled ? "Sound effects enabled." : "Sound effects disabled.", &teal, 0);
             break;
         }
         case MOBILE_LAYOUT_RENAME_KEY: {
