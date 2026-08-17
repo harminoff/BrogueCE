@@ -2522,25 +2522,31 @@ void executeKeystroke(signed long keystroke, boolean controlKey, boolean shiftKe
             break;
         }
         case MOBILE_INSPECTION_DIM_KEY: {
-            char dimInput[8];
             int dimPercent = mobileUiGetInspectionDimPercent();
-            snprintf(dimInput, sizeof(dimInput), "%d", dimPercent);
-            if (getInputTextString(dimInput,
-                                   "Map dim transparency (0-100):",
-                                   3, dimInput, "", TEXT_INPUT_NUMBERS, true)) {
-                if (sscanf(dimInput, "%d", &dimPercent) == 1) {
-                    mobileUiSetInspectionDimPercent(dimPercent);
-                }
-            }
+            /* The mobile control is intentionally not a numeric text prompt:
+             * each tap advances the map-darkening strength by five points,
+             * and the next step after 100% wraps to 0%. */
+            dimPercent = ((dimPercent / 5) + 1) * 5;
+            if (dimPercent > 100) dimPercent = 0;
+            mobileUiSetInspectionDimPercent(dimPercent);
+            char dimMessage[64];
+            snprintf(dimMessage, sizeof(dimMessage),
+                     "Map dim %d%% (higher = darker).", dimPercent);
+            messageWithColor(dimMessage, &teal, 0);
             break;
         }
-        case MOBILE_TILE_PACK_KEY:
-            cycleTilePack();
-            messageWithColor(getTilePack() == 1
-                                 ? "Switched to the 174A Retro tile pack."
-                                 : "Switched to the Brogue CE tile pack.",
-                             &teal, 0);
+        case MOBILE_ENEMY_FEED_OPACITY_KEY: {
+            int transparency = mobileUiGetEnemyFeedTransparencyPercent();
+            transparency = ((transparency / 5) + 1) * 5;
+            if (transparency > 100) transparency = 0;
+            mobileUiSetEnemyFeedTransparencyPercent(transparency);
+            char feedMessage[72];
+            snprintf(feedMessage, sizeof(feedMessage),
+                     "Enemy feed transparency %d%% (0 = opaque).",
+                     transparency);
+            messageWithColor(feedMessage, &teal, 0);
             break;
+        }
         case MOBILE_MUSIC_KEY: {
             boolean enabled = !sdlAudioIsMusicEnabled();
             sdlAudioSetMusicEnabled(enabled);

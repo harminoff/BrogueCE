@@ -4,11 +4,6 @@
 #include <SDL.h>
 
 void initTiles(void);
-/* Select the graphical atlas used for tiles.  Pack zero is the current CE
-   atlas; pack one is the converted Brogue-AUDIO 174A artwork. */
-int getTilePack(void);
-const char *getTilePackName(void);
-void cycleTilePack(void);
 void resizeWindow(int width, int height);
 void updateTile(int row, int column, short charIndex,
     short foreRed, short foreGreen, short foreBlue,

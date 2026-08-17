@@ -20,8 +20,9 @@ tree; `BrogueActivity` subclasses `SDLActivity` and returns `SDL2`, `main` from
 ## Runtime storage and controls
 
 On first launch the activity copies `assets/` into
-`files/data/broguece-1/`, converts the two packaged PNGs to app-private BMPs
-for SDL's built-in loader, and sets `BROGUE_DATA_DIR` and `BROGUE_USER_DIR`.
+`files/data/broguece-2/`, converts the packaged tile atlas and icon PNGs to
+app-private BMPs for SDL's built-in loader, and sets `BROGUE_DATA_DIR` and
+`BROGUE_USER_DIR`.
 Saves, recordings, scores, keymaps, and screenshots stay in `files/user/`.
 
 The native adapter keeps Brogue's existing event contract: the portrait/landscape

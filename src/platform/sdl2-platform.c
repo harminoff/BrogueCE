@@ -413,7 +413,7 @@ static void _gameLoop() {
     SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "1");
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_GAMECONTROLLER) < 0) sdlfatal(__FILE__, __LINE__);
     sdlAudioInit();
-    sdlAudioPlayMusic("bkg_intro.wav");
+    sdlAudioPlayRandomMusic();
 #else
     if (SDL_Init(SDL_INIT_VIDEO) < 0) sdlfatal(__FILE__, __LINE__);
 #endif
@@ -476,6 +476,9 @@ static boolean _pauseForMilliseconds(short ms, PauseBehavior behavior) {
 
 
 static void _nextKeyOrMouseEvent(rogueEvent *returnEvent, boolean textInput, boolean colorsDance) {
+#ifdef BROGUE_ANDROID
+    sdlAudioUpdate();
+#endif
     updateScreen();
 
     if (lastEvent.eventType != EVENT_ERROR) {
@@ -485,6 +488,9 @@ static void _nextKeyOrMouseEvent(rogueEvent *returnEvent, boolean textInput, boo
     }
 
     while (true) {
+#ifdef BROGUE_ANDROID
+        sdlAudioUpdate();
+#endif
         if (colorsDance) {
             shuffleTerrainColors(3, true);
             commitDraws();

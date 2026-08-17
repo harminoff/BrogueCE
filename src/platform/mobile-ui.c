@@ -48,10 +48,12 @@ static char textPromptInput[TEXT_MAX_LENGTH];
 static boolean inspectionMode;
 static boolean enemyFeedEnabled;
 static boolean enemyFeedLoaded;
-static int inspectionDimPercent = 46;
+static int enemyFeedTransparencyPercent;
+static boolean enemyFeedTransparencyLoaded;
+static int inspectionDimPercent = 45;
 static boolean inspectionDimLoaded;
-/* A temporary scale override lets long inspection copy use the compact
- * landscape face without changing the normal menu/message typography. */
+/* A temporary scale override lets long inspection copy use a compact face
+ * without changing the normal menu/message typography. */
 static int mobileTextScaleOverride;
 /* Monster descriptions can contain the same long-form combat explanation as
  * the desktop info panel.  Keep the complete text here; the renderer is
@@ -182,6 +184,7 @@ static short mobileCategoryCount = MOBILE_DEFAULT_CATEGORY_COUNT;
 #define MOBILE_CONTROLLER_REMAP_HOTKEY 0x1000
 #define MOBILE_CONTROLLER_CONFIG_FILE "brogue-controller.cfg"
 #define MOBILE_ENEMY_FEED_CONFIG_FILE "brogue-enemy-feed.cfg"
+#define MOBILE_ENEMY_FEED_TRANSPARENCY_CONFIG_FILE "brogue-enemy-feed-transparency.cfg"
 #define MOBILE_INSPECTION_DIM_CONFIG_FILE "brogue-inspection-dim.cfg"
 
 #define MOBILE_CONTROLLER_DEADZONE 9000
@@ -628,11 +631,11 @@ static const char defaultCategoryKeys[MOBILE_DEFAULT_CATEGORY_COUNT][9] = {
     },
     {
         TRUE_COLORS_KEY, STEALTH_RANGE_KEY, GRAPHICS_KEY,
-        MOBILE_ZOOM_KEY, MOBILE_INSPECTION_DIM_KEY, MOBILE_TILE_PACK_KEY,
-        MOBILE_MUSIC_KEY, MOBILE_SFX_KEY, MOBILE_AUDIO_SETTINGS_KEY
+        MOBILE_ZOOM_KEY, MOBILE_INSPECTION_DIM_KEY, MOBILE_MUSIC_KEY,
+        MOBILE_SFX_KEY, MOBILE_AUDIO_SETTINGS_KEY, 0
     },
     {
-        RELABEL_KEY, CREATE_ITEM_MONSTER_KEY, 0,
+        RELABEL_KEY, CREATE_ITEM_MONSTER_KEY, MOBILE_ENEMY_FEED_OPACITY_KEY,
         MOBILE_SWAP_KEY, SAVE_GAME_KEY, MOBILE_ENEMY_FEED_KEY,
         MOBILE_CONTROLLER_SETTINGS_KEY, MOBILE_LAYOUT_EDITOR_KEY, QUIT_KEY
     }
@@ -647,8 +650,8 @@ static const char *defaultPadLabels[MOBILE_DEFAULT_CATEGORY_COUNT][9] = {
     { "Inspect", "Search", "Wait", "Rest", "Up", "Down", "Messages", "Autoplay", "Auto" },
     { "Inv", "Apply", "Equip", "Remove", "Throw", "Drop", "Rethrow", "Call", "Swap" },
     { "Status", "Discover", "Feats", "", "Help", "", "", "", "" },
-    { "Colors", "Stealth", "Graphics", "Zoom", "Dim", "Tiles", "Music", "SFX", "Audio" },
-    { "Relabel", "Create", "", "Swap", "Save", "Feed", "Controls", "Layout", "Quit" }
+    { "Colors", "Stealth", "Graphics", "Zoom", "Dim", "Music", "SFX", "Audio", "" },
+    { "Relabel", "Create", "Feed Fade", "Swap", "Save", "Feed", "Controls", "Layout", "Quit" }
 };
 
 typedef struct mobileActionDefinition {
@@ -678,8 +681,8 @@ static const mobileActionDefinition mobileActionDefinitions[] = {
     { MOBILE_CONTROLLER_SETTINGS_KEY, "Controls" },
     { MOBILE_LAYOUT_EDITOR_KEY, "Layout" },
     { MOBILE_ENEMY_FEED_KEY, "Enemy Feed" },
+    { MOBILE_ENEMY_FEED_OPACITY_KEY, "Feed Transparency" },
     { MOBILE_INSPECTION_DIM_KEY, "Map Dim" },
-    { MOBILE_TILE_PACK_KEY, "Tiles" },
     { MOBILE_MUSIC_KEY, "Music" },
     { MOBILE_SFX_KEY, "Sound Effects" },
     { MOBILE_AUDIO_SETTINGS_KEY, "Audio" }
@@ -747,12 +750,21 @@ static boolean mobileLayoutDataValid(void) {
     return true;
 }
 
+static boolean mobileCategoryHasAction(int category, char action) {
+    if (category < 0 || category >= mobileCategoryCount) return false;
+    for (int slot = 0; slot < 9; slot++) {
+        if (categoryKeys[category][slot] == action) return true;
+    }
+    return false;
+}
+
 static void ensureMobileLayoutLoaded(void) {
     if (mobileLayoutLoaded) return;
     copyMobileCategoryDefaults();
     boolean migrateEnemyFeed = false;
+    boolean migrateEnemyFeedTransparency = false;
     boolean migrateInspectionDim = false;
-    boolean migrateTilePack = false;
+    boolean migrateRemovedTileAction = false;
     boolean migrateAudio = false;
     FILE *file = fopen(MOBILE_LAYOUT_CONFIG_FILE, "rb");
     if (file) {
@@ -771,6 +783,31 @@ static void ensureMobileLayoutLoaded(void) {
         fclose(file);
         if (!valid) copyMobileCategoryDefaults();
     }
+    /* Layout files from the optional atlas build can still contain its old
+       Display action. Remove that stale action so it cannot appear as a dead
+       button after upgrading. The default Display row is compacted to keep
+       the audio controls in the same nine-cell grid. */
+    for (int category = 0; category < mobileCategoryCount; category++) {
+        for (int slot = 0; slot < 9; slot++) {
+            if (categoryKeys[category][slot] != 0x17) continue;
+            if (category == 4 && slot == 5
+                && categoryKeys[category][6] == MOBILE_MUSIC_KEY
+                && categoryKeys[category][7] == MOBILE_SFX_KEY
+                && categoryKeys[category][8] == MOBILE_AUDIO_SETTINGS_KEY) {
+                for (int shift = 5; shift < 8; shift++) {
+                    categoryKeys[category][shift] = categoryKeys[category][shift + 1];
+                    memcpy(padLabels[category][shift], padLabels[category][shift + 1],
+                           MOBILE_PAD_LABEL_LENGTH);
+                }
+                categoryKeys[category][8] = 0;
+                padLabels[category][8][0] = '\0';
+            } else {
+                categoryKeys[category][slot] = 0;
+                padLabels[category][slot][0] = '\0';
+            }
+            migrateRemovedTileAction = true;
+        }
+    }
     /* Layout files created before Enemy Feed existed have an unused System
        slot in the default arrangement. Add the new toggle there without
        disturbing a deliberately customized category. */
@@ -780,6 +817,13 @@ static void ensureMobileLayoutLoaded(void) {
         categoryKeys[5][5] = MOBILE_ENEMY_FEED_KEY;
         snprintf(padLabels[5][5], MOBILE_PAD_LABEL_LENGTH, "Feed");
         migrateEnemyFeed = true;
+    }
+    if (mobileCategoryCount > 5
+        && strcmp(categoryShortLabels[5], "System") == 0
+        && categoryKeys[5][2] == 0) {
+        categoryKeys[5][2] = MOBILE_ENEMY_FEED_OPACITY_KEY;
+        snprintf(padLabels[5][2], MOBILE_PAD_LABEL_LENGTH, "Feed Fade");
+        migrateEnemyFeedTransparency = true;
     }
     /* Older layout files have an unused Display slot after Zoom.  Surface the
        persisted inspection-dim control there without disturbing custom layouts. */
@@ -792,35 +836,34 @@ static void ensureMobileLayoutLoaded(void) {
     }
     if (mobileCategoryCount > 4
         && strcmp(categoryShortLabels[4], "Display") == 0
-        && categoryKeys[4][5] == 0) {
-        categoryKeys[4][5] = MOBILE_TILE_PACK_KEY;
-        snprintf(padLabels[4][5], MOBILE_PAD_LABEL_LENGTH, "Tiles");
-        migrateTilePack = true;
-    }
-    if (mobileCategoryCount > 4
-        && strcmp(categoryShortLabels[4], "Display") == 0
-        && categoryKeys[4][6] == 0) {
+        && categoryKeys[4][6] == 0
+        && !mobileCategoryHasAction(4, MOBILE_MUSIC_KEY)) {
         categoryKeys[4][6] = MOBILE_MUSIC_KEY;
         snprintf(padLabels[4][6], MOBILE_PAD_LABEL_LENGTH, "Music");
         migrateAudio = true;
     }
     if (mobileCategoryCount > 4
         && strcmp(categoryShortLabels[4], "Display") == 0
-        && categoryKeys[4][7] == 0) {
+        && categoryKeys[4][7] == 0
+        && !mobileCategoryHasAction(4, MOBILE_SFX_KEY)) {
         categoryKeys[4][7] = MOBILE_SFX_KEY;
         snprintf(padLabels[4][7], MOBILE_PAD_LABEL_LENGTH, "SFX");
         migrateAudio = true;
     }
     if (mobileCategoryCount > 4
         && strcmp(categoryShortLabels[4], "Display") == 0
-        && categoryKeys[4][8] == 0) {
+        && categoryKeys[4][8] == 0
+        && !mobileCategoryHasAction(4, MOBILE_AUDIO_SETTINGS_KEY)) {
         categoryKeys[4][8] = MOBILE_AUDIO_SETTINGS_KEY;
         snprintf(padLabels[4][8], MOBILE_PAD_LABEL_LENGTH, "Audio");
         migrateAudio = true;
     }
     activeCategory = clampInt(activeCategory, 0, mobileCategoryCount - 1);
     mobileLayoutLoaded = true;
-    if (migrateEnemyFeed || migrateInspectionDim || migrateTilePack || migrateAudio) saveMobileLayout();
+    if (migrateEnemyFeed || migrateEnemyFeedTransparency
+        || migrateInspectionDim || migrateRemovedTileAction || migrateAudio) {
+        saveMobileLayout();
+    }
 }
 
 static void saveMobileLayout(void) {
@@ -1212,14 +1255,59 @@ static void mobileUiToggleEnemyFeed(void) {
     saveEnemyFeed();
 }
 
+static void ensureEnemyFeedTransparencyLoaded(void) {
+    if (enemyFeedTransparencyLoaded) return;
+    enemyFeedTransparencyPercent = 0;
+    FILE *file = fopen(MOBILE_ENEMY_FEED_TRANSPARENCY_CONFIG_FILE, "r");
+    if (file) {
+        int percent = 0;
+        if (fscanf(file, "%d", &percent) == 1) {
+            enemyFeedTransparencyPercent = clampInt((percent / 5) * 5,
+                                                    0, 100);
+        }
+        fclose(file);
+    }
+    enemyFeedTransparencyLoaded = true;
+}
+
+static void saveEnemyFeedTransparency(void) {
+    FILE *file = fopen(MOBILE_ENEMY_FEED_TRANSPARENCY_CONFIG_FILE, "w");
+    if (!file) return;
+    fprintf(file, "%d\n", enemyFeedTransparencyPercent);
+    fclose(file);
+}
+
+int mobileUiGetEnemyFeedTransparencyPercent(void) {
+    ensureEnemyFeedTransparencyLoaded();
+    return enemyFeedTransparencyPercent;
+}
+
+void mobileUiSetEnemyFeedTransparencyPercent(int percent) {
+    ensureEnemyFeedTransparencyLoaded();
+    enemyFeedTransparencyPercent = clampInt((percent / 5) * 5, 0, 100);
+    saveEnemyFeedTransparency();
+}
+
+static Uint8 enemyFeedAlpha(Uint8 baseAlpha) {
+    int visiblePercent = 100 - mobileUiGetEnemyFeedTransparencyPercent();
+    return (Uint8)((int)baseAlpha * visiblePercent / 100);
+}
+
+static SDL_Color enemyFeedColorWithAlpha(SDL_Color color) {
+    color.a = enemyFeedAlpha(color.a);
+    return color;
+}
+
 static void ensureInspectionDimLoaded(void) {
     if (inspectionDimLoaded) return;
-    inspectionDimPercent = 46;
+    inspectionDimPercent = 45;
     FILE *file = fopen(MOBILE_INSPECTION_DIM_CONFIG_FILE, "r");
     if (file) {
         int percent = inspectionDimPercent;
         if (fscanf(file, "%d", &percent) == 1) {
-            inspectionDimPercent = clampInt(percent, 0, 100);
+            /* Older builds accepted arbitrary values through the numeric
+             * prompt. Normalize them to the new five-point control steps. */
+            inspectionDimPercent = clampInt((percent / 5) * 5, 0, 100);
         }
         fclose(file);
     }
@@ -3040,6 +3128,23 @@ boolean mobileUiHandleTouchDown(float normalizedX, float normalizedY, rogueEvent
                 setUiConsumedEvent(event);
                 return true;
             }
+            if (repeatKey == MOBILE_INSPECTION_DIM_KEY) {
+                /* Map Dim is a stepped setting, not a text prompt. Keep the
+                 * initial key event on Brogue's normal path, but opt it into
+                 * the same hold-repeat behavior as movement. */
+                repeatActive = true;
+                repeatAt = SDL_GetTicks() + 350;
+                setKeyEvent(event, repeatKey);
+                return true;
+            }
+            if (repeatKey == MOBILE_ENEMY_FEED_OPACITY_KEY) {
+                /* Feed transparency uses the same five-point tap/hold rhythm
+                 * as Map Dim, without opening a numeric prompt. */
+                repeatActive = true;
+                repeatAt = SDL_GetTicks() + 350;
+                setKeyEvent(event, repeatKey);
+                return true;
+            }
             if (repeatKey == MOBILE_AUDIO_SETTINGS_KEY) {
                 beginAudioSettings();
                 repeatActive = false;
@@ -4463,12 +4568,14 @@ static void drawPadLabel(SDL_Renderer *renderer, int index, const SDL_Rect *rect
         label = enemyFeedEnabled ? "Feed On" : "Feed Off";
     }
     if (!inspecting && padKey == MOBILE_INSPECTION_DIM_KEY) {
-        snprintf(zoomLabel, sizeof(zoomLabel), "Dim %d%%",
+        snprintf(zoomLabel, sizeof(zoomLabel), "Map Dim %d%%",
                  mobileUiGetInspectionDimPercent());
         label = zoomLabel;
     }
-    if (!inspecting && padKey == MOBILE_TILE_PACK_KEY) {
-        label = getTilePackName();
+    if (!inspecting && padKey == MOBILE_ENEMY_FEED_OPACITY_KEY) {
+        snprintf(zoomLabel, sizeof(zoomLabel), "Feed Fade %d%%",
+                 mobileUiGetEnemyFeedTransparencyPercent());
+        label = zoomLabel;
     }
     if (!inspecting && padKey == MOBILE_MUSIC_KEY) {
         snprintf(zoomLabel, sizeof(zoomLabel), "Music %s %d%%",
@@ -4572,7 +4679,7 @@ static void drawOutlinedFeedLine(SDL_Renderer *renderer, const char *line,
                 break;
             }
         }
-        setGlyphColor(renderer, (SDL_Color){ 0, 0, 0, 245 });
+        setGlyphColor(renderer, (SDL_Color){ 0, 0, 0, enemyFeedAlpha(245) });
         for (int oy = -outline; oy <= outline; oy++) {
             for (int ox = -outline; ox <= outline; ox++) {
                 if (ox || oy) {
@@ -4581,18 +4688,19 @@ static void drawOutlinedFeedLine(SDL_Renderer *renderer, const char *line,
                 }
             }
         }
+        glyphColor = enemyFeedColorWithAlpha(glyphColor);
         setGlyphColor(renderer, glyphColor);
         drawGlyph(renderer, line[i], rect->x + i * advance, y, scale);
     }
 }
 
 static SDL_Color mobileFeedColor(const color *source, SDL_Color fallback) {
-    if (!source) return fallback;
+    if (!source) return enemyFeedColorWithAlpha(fallback);
     return (SDL_Color){
         (Uint8)clampInt(source->red * 255 / 100, 0, 255),
         (Uint8)clampInt(source->green * 255 / 100, 0, 255),
         (Uint8)clampInt(source->blue * 255 / 100, 0, 255),
-        255
+        enemyFeedAlpha(255)
     };
 }
 
@@ -4628,7 +4736,7 @@ static void drawFeedIcon(SDL_Renderer *renderer, enum displayGlyph glyph,
     unsigned int unicode = glyph < 128 ? (unsigned int)glyph
                                        : glyphToUnicode(glyph);
     char glyphChar = unicode < 256 ? (char)unicode : '?';
-    setGlyphColor(renderer, (SDL_Color){ 0, 0, 0, 245 });
+    setGlyphColor(renderer, (SDL_Color){ 0, 0, 0, enemyFeedAlpha(245) });
     for (int oy = -outline; oy <= outline; oy++) {
         for (int ox = -outline; ox <= outline; ox++) {
             if (ox || oy) drawGlyph(renderer, glyphChar, x + ox, y + oy, scale);
@@ -4671,15 +4779,15 @@ static void drawFeedProgressBar(SDL_Renderer *renderer, const SDL_Rect *rect,
                          (SDL_Color){ 197, 211, 202, 255 }, 0,
                          NULL, NULL, NULL);
     SDL_Rect track = { trackX, trackY, trackW, trackH };
-    setRenderColor(renderer, (SDL_Color){ 18, 28, 31, 230 });
+    setRenderColor(renderer, (SDL_Color){ 18, 28, 31, enemyFeedAlpha(230) });
     SDL_RenderFillRect(renderer, &track);
     int safeMaximum = max(1, maximum);
     SDL_Rect fill = track;
     fill.w = clampInt((int)((int64_t)track.w * max(0, current)
                             / safeMaximum), 0, track.w);
-    setRenderColor(renderer, fillColor);
+    setRenderColor(renderer, enemyFeedColorWithAlpha(fillColor));
     if (fill.w > 0) SDL_RenderFillRect(renderer, &fill);
-    setRenderColor(renderer, (SDL_Color){ 103, 130, 127, 220 });
+    setRenderColor(renderer, (SDL_Color){ 103, 130, 127, enemyFeedAlpha(220) });
     SDL_RenderDrawRect(renderer, &track);
 }
 
@@ -5641,25 +5749,55 @@ void mobileUiDraw(SDL_Renderer *renderer) {
                                      mobileDp(64, density10),
                                      max(mobileDp(64, density10), availableHeight));
             }
-            if (inspectionMessage && !layout.portrait) {
-                /* Landscape descriptions share a narrow game column beside
-                 * the controller.  Use the compact face so the complete
-                 * desktop-authored explanation fits without truncating the
-                 * final paragraph. */
-                mobileTextScaleOverride = 2;
-            }
             if (inspectionMessage) {
-                int textScale = 3;
-                int lineCount = wrappedTextLineCount(surfaceText, &message,
-                                                     mobileUseClassicFont,
-                                                     &textScale);
+                /* Size the inspection copy against the real space above the
+                 * controls. The previous fixed 3/5 cap could leave the final
+                 * lines clipped without exposing a page control. Prefer the
+                 * readable face, then step down to the compact face only when
+                 * the available height requires it. */
                 int panelPadding = mobileDp(10, density10);
-                int contentHeight = lineCount * glyphLineHeight(textScale)
-                                    + panelPadding + mobileDp(8, density10);
+                /* In landscape the action rail starts beside the map, not
+                 * below it.  Using pad[0].y here treated the top of the
+                 * directional grid as the bottom of the text panel, leaving
+                 * only a few pixels for a multi-line description.  Size the
+                 * inspection copy against the actual map column instead; the
+                 * panel stays out of the rail and can use the full vertical
+                 * viewport.  Keep portrait's established cap so the map
+                 * remains visible above the touch deck. */
+                int availableHeight = layout.gameArea.y + layout.gameArea.h
+                    - message.y - margin;
+                if (layout.portrait) {
+                    int portraitCap = min(layout.gameArea.h * 3 / 5,
+                                         mobileDp(420, density10));
+                    availableHeight = min(availableHeight,
+                                         max(mobileDp(112, density10),
+                                             portraitCap));
+                }
+                if (availableHeight <= 0) {
+                    availableHeight = layout.gameArea.h * 3 / 5;
+                }
+                int maxMessageHeight = max(mobileDp(112, density10),
+                                           availableHeight);
+                int preferredScale = layout.portrait ? 3 : 2;
+                int textScale = preferredScale;
+                int contentHeight = maxMessageHeight;
+                for (int candidate = preferredScale; candidate >= 2; candidate--) {
+                    mobileTextScaleOverride = candidate;
+                    int candidateScale = candidate;
+                    int candidateLines = wrappedTextLineCount(
+                        surfaceText, &message, mobileUseClassicFont,
+                        &candidateScale);
+                    int candidateHeight = candidateLines
+                        * glyphLineHeight(candidateScale)
+                        + panelPadding + mobileDp(12, density10);
+                    textScale = candidateScale;
+                    contentHeight = candidateHeight;
+                    if (candidateHeight <= maxMessageHeight) break;
+                }
+                mobileTextScaleOverride = textScale;
                 message.h = clampInt(contentHeight,
                                      mobileDp(112, density10),
-                                     max(mobileDp(180, density10),
-                                         layout.gameArea.h * 3 / 5));
+                                     maxMessageHeight);
             }
             if (inspectionMessage && message.h >= mobileDp(132, density10)) {
                 /* Long inspection copy should improve map readability rather

@@ -23,7 +23,7 @@ import java.io.InputStream;
 /** Android host for the unmodified Brogue game loop. */
 public final class BrogueActivity extends SDLActivity {
     private static final String TAG = "BrogueCE";
-    private static final String CONTENT_VERSION = "broguece-1";
+    private static final String CONTENT_VERSION = "broguece-2";
 
     private static native void nativeSetSafeInsets(int left, int top, int right, int bottom,
                                                    int[] cutoutRects, float density);
@@ -162,9 +162,8 @@ public final class BrogueActivity extends SDLActivity {
         File marker = new File(root, "content-version.txt");
         if (marker.isFile()
                 && new File(root, "assets/tiles.bmp").isFile()
-                && new File(root, "assets/tiles-174a.bmp").isFile()
                 && new File(root, "assets/oryx-gui-font.bmp").isFile()
-                && new File(root, "assets/audio/bkg_intro.wav").isFile()
+                && new File(root, "assets/audio/bkg_dungeon_ambience.wav").isFile()
                 && new File(root, "assets/audio/usr_button.wav").isFile()) return;
         if (!root.exists() && !root.mkdirs()) {
             throw new IllegalStateException("Could not create content directory " + root);
@@ -172,7 +171,6 @@ public final class BrogueActivity extends SDLActivity {
         try {
             copyAssetTree("", root);
             convertBitmap(new File(root, "assets/tiles.png"), new File(root, "assets/tiles.bmp"));
-            convertBitmap(new File(root, "assets/tiles-174a.png"), new File(root, "assets/tiles-174a.bmp"));
             convertBitmap(new File(root, "assets/icon.png"), new File(root, "assets/icon.bmp"));
             try (FileOutputStream markerOut = new FileOutputStream(marker)) {
                 markerOut.write((CONTENT_VERSION + "\n").getBytes("UTF-8"));

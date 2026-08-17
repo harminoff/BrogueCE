@@ -7,7 +7,8 @@
 int sdlAudioInit(void);
 void sdlAudioShutdown(void);
 void sdlAudioPlaySfx(const char *filename);
-void sdlAudioPlayMusic(const char *filename);
+void sdlAudioPlayRandomMusic(void);
+void sdlAudioUpdate(void);
 int sdlAudioIsMusicEnabled(void);
 void sdlAudioSetMusicEnabled(int enabled);
 int sdlAudioIsSfxEnabled(void);

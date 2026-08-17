@@ -11,7 +11,7 @@ tasks.register("prepareBrogueAssets", Sync) {
     from("../../LICENSE.txt")
     from("../../README.md")
     doLast {
-        new File(generatedAssets.get().asFile, "content-version.txt").text = "broguece-1\n"
+        new File(generatedAssets.get().asFile, "content-version.txt").text = "broguece-2\n"
     }
 }
 

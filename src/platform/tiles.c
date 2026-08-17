@@ -47,8 +47,6 @@ static SDL_Window *Win = NULL;      // the SDL window
 static SDL_Surface *TilesPNG;       // source PNG
 static SDL_Texture *Textures[4];    // textures used by the renderer to draw tiles
 static int numTextures = 0;         // how many textures are available in `Textures`
-static int activeTilePack = 0;       // 0 = current CE, 1 = converted 174A artwork
-static boolean tilePackPreferenceLoaded = false;
 static int8_t tilePadding[TILE_ROWS][TILE_COLS];  // how many black lines are at the top/bottom of each tile in the source PNG
 static boolean tileEmpty[TILE_ROWS][TILE_COLS];   // true if a tile is completely black in the source PNG, else false
 
@@ -63,50 +61,6 @@ static int8_t tileShifts[TILE_ROWS][TILE_COLS][2][MAX_TILE_SIZE][3];
 static ScreenTile screenTiles[ROWS][COLS];  // buffer for the expected contents of the screen
 static int baseTileWidth = -1;      // width (px) of tiles in the smallest texture (`Textures[0]`)
 static int baseTileHeight = -1;     // height (px) of tiles in the smallest texture (`Textures[0]`)
-
-static void loadTilePackPreference(void) {
-    if (tilePackPreferenceLoaded) return;
-    tilePackPreferenceLoaded = true;
-    FILE *file = fopen("brogue-tile-pack.cfg", "rb");
-    if (file) {
-        int pack = 0;
-        if (fscanf(file, "%d", &pack) == 1 && pack >= 0 && pack <= 1) {
-            activeTilePack = pack;
-        }
-        fclose(file);
-    }
-}
-
-static void saveTilePackPreference(void) {
-    FILE *file = fopen("brogue-tile-pack.cfg", "wb");
-    if (!file) return;
-    fprintf(file, "%d\n", activeTilePack);
-    fclose(file);
-}
-
-int getTilePack(void) {
-    loadTilePackPreference();
-    return activeTilePack;
-}
-
-const char *getTilePackName(void) {
-    return getTilePack() == 1 ? "174A Retro" : "Brogue CE";
-}
-
-void cycleTilePack(void) {
-    loadTilePackPreference();
-    activeTilePack = (activeTilePack + 1) % 2;
-    saveTilePackPreference();
-
-    if (TilesPNG) {
-        /* The game thread owns the renderer while commands are processed, so
-           it is safe to rebuild the atlas here. */
-        resetTiles();
-        SDL_FreeSurface(TilesPNG);
-        TilesPNG = NULL;
-        initTiles();
-    }
-}
 
 int drawTileSprite(SDL_Renderer *renderer, int spriteIndex,
                    SDL_Color foreground, const SDL_Rect *destination) {
@@ -552,12 +506,11 @@ static void optimizeTiles() {
 /// Loads the PNG and analyses it.
 void initTiles() {
     char filename[BROGUE_FILENAME_MAX];
-    loadTilePackPreference();
     sprintf(filename, "%s/assets/%s", dataDirectory,
 #ifdef BROGUE_ANDROID
-        activeTilePack == 1 ? "tiles-174a.bmp" : "tiles.bmp"
+        "tiles.bmp"
 #else
-        activeTilePack == 1 ? "tiles-174a.png" : "tiles.png"
+        "tiles.png"
 #endif
     );
 
@@ -583,14 +536,6 @@ void initTiles() {
     }
 
     // load shifts
-    /* The converted 174A atlas uses the same cell geometry but different
-       glyph padding.  Neutral shifts keep it deterministic and avoid
-       regenerating the two-minute optimizer cache on every device. */
-    if (activeTilePack == 1) {
-        memset(tileShifts, 0, sizeof(tileShifts));
-        return;
-    }
-
     sprintf(filename, "%s/assets/tiles.bin", dataDirectory);
     FILE *file = fopen(filename, "rb");
     if (file) {

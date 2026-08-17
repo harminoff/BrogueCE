@@ -15,6 +15,7 @@
 #define AUDIO_SFX_CONFIG_FILE "brogue-sfx.cfg"
 #define AUDIO_MUSIC_VOLUME_CONFIG_FILE "brogue-music-volume.cfg"
 #define AUDIO_SFX_VOLUME_CONFIG_FILE "brogue-sfx-volume.cfg"
+#define AUDIO_MUSIC_TRACK_COUNT 6
 
 typedef struct audioClip {
     Uint8 *data;
@@ -31,12 +32,22 @@ static boolean audioReady;
 static boolean audioPreferencesLoaded;
 static boolean musicEnabled = false;
 static boolean sfxEnabled = false;
+static volatile boolean musicTrackFinished;
+static unsigned int musicRandomState;
+static int lastMusicTrack = -1;
 /* The slider is exposed as a percentage, while the legacy mixer gains above
    preserve the port's existing loudness at the 100% setting. */
 static int musicVolume = 100;
 static int sfxVolume = 100;
-static char currentMusic[64];
-static char requestedMusic[64];
+
+static const char *const musicTracks[AUDIO_MUSIC_TRACK_COUNT] = {
+    "bkg_dungeon_ambience.wav",
+    "bkg_dark_cavern_001.wav",
+    "bkg_dark_cavern_002.wav",
+    "bkg_ancient_caverns.wav",
+    "bkg_dungeon_ambient_loop.wav",
+    "bkg_into_the_caves.wav"
+};
 
 static boolean loadAudioPreference(const char *filename, boolean fallback) {
     FILE *file = fopen(filename, "r");
@@ -106,9 +117,8 @@ static boolean loadClip(const char *filename, audioClip *clip) {
     if (!filename || !clip || !audioReady) return false;
     snprintf(path, sizeof(path), "%s/assets/audio/%s", dataDirectory, filename);
     if (!SDL_LoadWAV(path, &sourceSpec, &sourceBuffer, &sourceLength)) {
-        /* Audio assets are optional.  The redistributable build intentionally
-           ships without the legacy pack's unlicensed WAV bank, so a missing
-           clip is a normal silent no-op rather than a runtime error. */
+        /* Audio assets are optional; a missing clip is a normal silent no-op
+           rather than a runtime error. */
         return false;
     }
 
@@ -164,12 +174,36 @@ static void mixClip(audioClip *clip, Uint8 *stream, int length, int volume) {
     }
 }
 
+/* Music tracks are loaded by the game thread, not from the audio callback.
+ * Leave a completed track in place and notify the next game-loop poll so it
+ * can select/load another track without doing filesystem work on the callback
+ * thread. */
+static void mixMusic(Uint8 *stream, int length, int volume) {
+    if (!musicClip.data || !musicClip.length || !length) return;
+    if (musicClip.position >= musicClip.length) {
+        musicTrackFinished = true;
+        return;
+    }
+
+    int remaining = length;
+    Uint8 *destination = stream;
+    while (remaining > 0 && musicClip.position < musicClip.length) {
+        Uint32 available = musicClip.length - musicClip.position;
+        Uint32 amount = (Uint32)remaining < available ? (Uint32)remaining : available;
+        SDL_MixAudioFormat(destination, musicClip.data + musicClip.position,
+                           audioSpec.format, amount, volume);
+        destination += amount;
+        remaining -= (int)amount;
+        musicClip.position += amount;
+    }
+    if (musicClip.position >= musicClip.length) musicTrackFinished = true;
+}
+
 static void audioCallback(void *userdata, Uint8 *stream, int length) {
     (void)userdata;
     SDL_memset(stream, 0, (size_t)length);
     if (musicEnabled) {
-        mixClip(&musicClip, stream, length,
-                AUDIO_MUSIC_VOLUME_BASE * musicVolume / 100);
+        mixMusic(stream, length, AUDIO_MUSIC_VOLUME_BASE * musicVolume / 100);
     }
     if (sfxEnabled) {
         for (int i = 0; i < AUDIO_SFX_CHANNELS; i++) {
@@ -207,21 +241,44 @@ int sdlAudioInit(void) {
     return 1;
 }
 
-void sdlAudioPlayMusic(const char *filename) {
+static int nextMusicTrack(void) {
+    if (!musicRandomState) {
+        musicRandomState = SDL_GetTicks() ^ 0xB70A6E5Du;
+        if (!musicRandomState) musicRandomState = 1;
+    }
+    musicRandomState = musicRandomState * 1664525u + 1013904223u;
+    int index = (int)(musicRandomState % AUDIO_MUSIC_TRACK_COUNT);
+    if (AUDIO_MUSIC_TRACK_COUNT > 1 && index == lastMusicTrack) {
+        index = (index + 1) % AUDIO_MUSIC_TRACK_COUNT;
+    }
+    lastMusicTrack = index;
+    return index;
+}
+
+void sdlAudioPlayRandomMusic(void) {
     audioClip next;
     ensureAudioPreferencesLoaded();
-    if (!filename) return;
-    snprintf(requestedMusic, sizeof(requestedMusic), "%s", filename);
-    if (!audioReady || !musicEnabled
-        || !strncmp(currentMusic, filename, sizeof(currentMusic))) return;
+    if (!audioReady || !musicEnabled) return;
+    const char *filename = musicTracks[nextMusicTrack()];
     memset(&next, 0, sizeof(next));
     if (!loadClip(filename, &next)) return;
-    next.loop = true;
     SDL_LockAudioDevice(audioDevice);
     freeClip(&musicClip);
     musicClip = next;
-    snprintf(currentMusic, sizeof(currentMusic), "%s", filename);
+    musicTrackFinished = false;
     SDL_UnlockAudioDevice(audioDevice);
+}
+
+void sdlAudioUpdate(void) {
+    if (!audioReady) return;
+    boolean advance = false;
+    SDL_LockAudioDevice(audioDevice);
+    if (musicTrackFinished) {
+        musicTrackFinished = false;
+        advance = true;
+    }
+    SDL_UnlockAudioDevice(audioDevice);
+    if (advance && musicEnabled) sdlAudioPlayRandomMusic();
 }
 
 void sdlAudioPlaySfx(const char *filename) {
@@ -257,12 +314,10 @@ void sdlAudioSetMusicEnabled(int enabled) {
     if (!musicEnabled) {
         SDL_LockAudioDevice(audioDevice);
         freeClip(&musicClip);
-        currentMusic[0] = '\0';
+        musicTrackFinished = false;
         SDL_UnlockAudioDevice(audioDevice);
-    } else if (requestedMusic[0]) {
-        char resumeMusic[sizeof(requestedMusic)];
-        snprintf(resumeMusic, sizeof(resumeMusic), "%s", requestedMusic);
-        sdlAudioPlayMusic(resumeMusic);
+    } else {
+        sdlAudioPlayRandomMusic();
     }
 }
 
@@ -312,7 +367,7 @@ void sdlAudioShutdown(void) {
     SDL_CloseAudioDevice(audioDevice);
     audioDevice = 0;
     audioReady = false;
-    currentMusic[0] = '\0';
+    musicTrackFinished = false;
     SDL_QuitSubSystem(SDL_INIT_AUDIO);
 }
 
